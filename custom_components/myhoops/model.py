@@ -85,11 +85,24 @@ class Stats:
 
 
 @dataclass(frozen=True)
+class GameStats:
+    """What a followed player did in one game."""
+
+    game_id: str
+    points: int = 0
+    fouls: int = 0
+    number: str = ""          # shirt number on the scoresheet
+
+
+@dataclass(frozen=True)
 class PlayerStats:
     """A followed player's numbers for the team being shown, and for all time."""
 
     season: Stats
     career: Stats
+    # The player's line from the latest game's scoresheet. None when they did
+    # not play, or the scoresheet has no per-player numbers.
+    last_game: GameStats | None = None
 
 
 @dataclass(frozen=True)
@@ -189,6 +202,15 @@ class Record:
     points_for: int = 0
     points_against: int = 0
     streak: str = ""              # e.g. "W3" = won the last three
+
+    @property
+    def streak_text(self) -> str:
+        """The streak in words: 'Won last 3', 'Lost last game', 'Drew last 2'."""
+        if not self.streak:
+            return ""
+        word = {"W": "Won", "L": "Lost", "D": "Drew"}[self.streak[0]]
+        count = int(self.streak[1:])
+        return f"{word} last game" if count == 1 else f"{word} last {count}"
 
     @property
     def text(self) -> str:
@@ -361,6 +383,33 @@ def parse_player_stats(raw: dict[str, Any], team_id: str) -> PlayerStats | None:
                     season = _stats(team.get("totalStatistics"))
     career = _stats((raw.get("careerStatistics") or {}).get("totalStatistics"))
     return PlayerStats(season=season, career=career)
+
+
+def parse_game_stats(raw: dict[str, Any], profile_id: str) -> GameStats | None:
+    """Find one player's line on a game's scoresheet.
+
+    Returns None when the player is not on the sheet (did not play), or the
+    game has no per-player numbers.
+    """
+    sheet = raw.get("statistics") or {}
+    for side in ("home", "away"):
+        for line in (sheet.get(side) or {}).get("players") or []:
+            profile = (line.get("player") or {}).get("profile") or {}
+            if profile.get("id") != profile_id:
+                continue
+            # Same statistic names as the season totals, but each row is
+            # {count, type: {value}} here rather than {count, details: {value}}.
+            totals = _stats(
+                [{"count": row.get("count"), "details": row.get("type")}
+                 for row in line.get("statistics") or []]
+            )
+            return GameStats(
+                game_id=str(raw.get("id") or ""),
+                points=totals.points,
+                fouls=totals.fouls,
+                number=str(line.get("playerNumber") or ""),
+            )
+    return None
 
 
 def current_teams(teams: tuple[PlayerTeam, ...]) -> tuple[PlayerTeam, ...]:

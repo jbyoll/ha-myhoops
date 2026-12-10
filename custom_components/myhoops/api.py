@@ -121,6 +121,23 @@ query PublicProfileStatistics($profileID: ID!) {
 """
 ).replace("STAT", _STAT)
 
+# One game's scoresheet: what each player on each side scored and fouled.
+_SHEET = (
+    "players { playerNumber "
+    "player { ... on DiscoverParticipant { profile { id } } } "
+    "statistics { count type { value } } }"
+)
+_GAME_SHEET = (
+    """
+query DiscoverGame($gameID: ID!) {
+  discoverGame(gameID: $gameID) {
+    id
+    statistics { home { SHEET } away { SHEET } }
+  }
+}
+"""
+).replace("SHEET", _SHEET)
+
 # One side of a game: a real team, or a placeholder such as "1st Pool A" that
 # PlayHQ shows in finals before the teams are known.
 _SIDE = "... on DiscoverTeam { id name } ... on ProvisionalTeam { name }"
@@ -361,6 +378,16 @@ class MyHoopsClient:
         )
         stats = data.get("publicProfileStatistics")
         return stats if isinstance(stats, dict) else {}
+
+    async def game_scoresheet(self, game_id: str) -> dict[str, Any]:
+        """One game's per-player scoresheet, as PlayHQ sends it.
+
+        model.parse_game_stats picks one player's line out of it. A game with
+        no scoresheet is returned as an empty dict.
+        """
+        data = await self._ask(API_URL, "DiscoverGame", _GAME_SHEET, {"gameID": game_id})
+        game = data.get("discoverGame")
+        return game if isinstance(game, dict) else {}
 
     async def team_fixture(self, team_id: str) -> tuple[dict[str, Any], list[dict]]:
         """Return (team details, rounds) exactly as PlayHQ sends them.

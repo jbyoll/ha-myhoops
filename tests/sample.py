@@ -192,3 +192,27 @@ PLAYER_STATS = {
         }]}]},
     ],
 }
+
+
+def sheet_line(profile_id, number, **counts):
+    """One player's line on a game scoresheet."""
+    return {
+        "playerNumber": number,
+        "player": {"profile": {"id": profile_id}},
+        "statistics": [{"count": n, "type": {"value": name.lstrip("_")}}
+                       for name, n in counts.items()],
+    }
+
+
+# The scoresheet of game g2: our player wears 47 for the home side.
+SCORESHEET = {
+    "id": "g2",
+    "statistics": {
+        "home": {"players": [
+            sheet_line("someone-else", "2", _2_POINT_SCORE=1, TOTAL_SCORE=2),
+            sheet_line(PROFILE, "47", _2_POINT_SCORE=3, _1_POINT_SCORE=1,
+                       TOTAL_FOULS=4, TOTAL_SCORE=7),
+        ]},
+        "away": {"players": [sheet_line("opponent", "9", TOTAL_FOULS=2)]},
+    },
+}

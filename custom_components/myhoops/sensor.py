@@ -143,6 +143,8 @@ def _record_attrs(coord: MyHoopsCoordinator, data: TeamData, now: datetime) -> d
         "points_for": record.points_for,
         "points_against": record.points_against,
         "streak": record.streak,
+        # The same in words, e.g. "Lost last 2".
+        "streak_text": record.streak_text,
         "games_left": sum(1 for g in data.games if not g.played and not g.called_off),
         "team": team.name,
         "club": team.club,
@@ -188,8 +190,61 @@ def _career_points_attrs(coord: MyHoopsCoordinator, data: TeamData, now: datetim
     return _stats_attrs(data.player.career) if data.player else {}
 
 
+def _season_fouls(coord: MyHoopsCoordinator, data: TeamData, now: datetime) -> int | None:
+    return data.player.season.fouls if data.player else None
+
+
+def _season_fouls_attrs(coord: MyHoopsCoordinator, data: TeamData, now: datetime) -> dict[str, Any]:
+    """Fouls a game this season, and the career total."""
+    if data.player is None:
+        return {}
+    season = data.player.season
+    return {
+        "games": season.games,
+        "fouls_per_game": round(season.fouls / season.games, 1) if season.games else None,
+        "career_fouls": data.player.career.fouls,
+    }
+
+
+def _last_game_points(coord: MyHoopsCoordinator, data: TeamData, now: datetime) -> int | None:
+    """Unknown when the player missed the latest game."""
+    line = data.player.last_game if data.player else None
+    return line.points if line else None
+
+
+def _last_game_fouls(coord: MyHoopsCoordinator, data: TeamData, now: datetime) -> int | None:
+    line = data.player.last_game if data.player else None
+    return line.fouls if line else None
+
+
+def _last_game_attrs(coord: MyHoopsCoordinator, data: TeamData, now: datetime) -> dict[str, Any]:
+    """Which game the numbers are from."""
+    line = data.player.last_game if data.player else None
+    game = last_result(data.games)
+    if line is None or game is None:
+        return {}
+    return {
+        "opponent": game.opponent,
+        "date": game.day.isoformat() if game.day else None,
+        "result": game.result_text,
+        "shirt_number": line.number,
+    }
+
+
 # Extra sensors for an entry that follows a player.
 PLAYER_SENSORS: tuple[MyHoopsSensorDescription, ...] = (
+    MyHoopsSensorDescription(
+        key="last_game_points", value=_last_game_points, attrs=_last_game_attrs
+    ),
+    MyHoopsSensorDescription(
+        key="last_game_fouls", value=_last_game_fouls, attrs=_last_game_attrs
+    ),
+    MyHoopsSensorDescription(
+        key="season_fouls",
+        state_class=SensorStateClass.TOTAL,
+        value=_season_fouls,
+        attrs=_season_fouls_attrs,
+    ),
     MyHoopsSensorDescription(
         key="season_points",
         state_class=SensorStateClass.TOTAL,

@@ -34,6 +34,15 @@
       },
       "career_points": {
         "default": "mdi:medal-outline"
+      },
+      "season_fouls": {
+        "default": "mdi:whistle-outline"
+      },
+      "last_game_points": {
+        "default": "mdi:basketball"
+      },
+      "last_game_fouls": {
+        "default": "mdi:whistle"
       }
     }
   }

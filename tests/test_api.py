@@ -109,6 +109,10 @@ class FakePlayHQ:
             if variables["profileID"] != sample.PROFILE:
                 return {"publicProfileStatistics": None}
             return {"publicProfileStatistics": sample.PLAYER_STATS}
+        if operation == "DiscoverGame":
+            if variables["gameID"] != "g2":
+                return {"discoverGame": None}
+            return {"discoverGame": sample.SCORESHEET}
         if operation == "GradeLadder":
             return {"discoverGrade": sample.LADDER}
         raise AssertionError(operation)
@@ -178,6 +182,12 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(stats["seasonStatistics"]), 2)
         # A hidden or unknown player comes back as "null": nothing to show.
         self.assertEqual(await self.client.player_statistics("unknown"), {})
+
+    async def test_game_scoresheet(self):
+        sheet = await self.client.game_scoresheet("g2")
+        self.assertEqual(len(sheet["statistics"]["home"]["players"]), 2)
+        self.assertEqual(self.site.calls[0][1:], ("DiscoverGame", {"gameID": "g2"}))
+        self.assertEqual(await self.client.game_scoresheet("nope"), {})
 
     async def test_unknown_team(self):
         with self.assertRaises(api.MyHoopsNotFound):

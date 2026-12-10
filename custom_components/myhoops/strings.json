@@ -121,16 +121,25 @@
         "name": "Ladder position"
       },
       "season_record": {
-        "name": "Season record"
+        "name": "Wins and losses"
       },
       "last_update": {
         "name": "Last update"
       },
       "season_points": {
-        "name": "Season points"
+        "name": "Points this season"
       },
       "career_points": {
         "name": "Career points"
+      },
+      "season_fouls": {
+        "name": "Fouls this season"
+      },
+      "last_game_points": {
+        "name": "Points last game"
+      },
+      "last_game_fouls": {
+        "name": "Fouls last game"
       }
     }
   }

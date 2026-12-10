@@ -23,7 +23,7 @@ Each player or team you add becomes a device with:
 | `sensor.<team>_next_opponent` | Who the next game is against. |
 | `sensor.<team>_last_result` | For example "Won 41-26". Attributes give both scores, the opponent and the round. |
 | `sensor.<team>_ladder_position` | Place on the ladder. Attributes: played, won, lost, points, percentage, and the whole ladder as a list. |
-| `sensor.<team>_season_record` | Wins-losses so far, e.g. "5-2". Attributes: points for and against, current streak, games left, club, grade, competition and season. |
+| `sensor.<team>_wins_and_losses` | Wins-losses so far, e.g. "5-2" means 5 wins and 2 losses (a third number is draws). Attributes: the current streak in words ("Won last 3"), team points for and against, games left, club, grade, competition and season. |
 | `binary_sensor.<team>_game_today` | On for the whole of a game day. Attributes give the time, opponent, venue and court. |
 | `sensor.<team>_last_update` | When PlayHQ last answered (diagnostic). |
 
@@ -31,8 +31,10 @@ When you follow a player you also get their own numbers:
 
 | Entity | What it shows |
 |---|---|
-| `sensor.<name>_season_points` | Points scored for the current team this season. Attributes: games, points per game, fouls, free throws, two-pointers and three-pointers. |
-| `sensor.<name>_career_points` | Points scored in every season on PlayHQ, with the same attributes. |
+| `sensor.<name>_points_last_game` / `_fouls_last_game` | What the player scored and fouled in the team's latest game, from the scoresheet. Unknown if they did not play. Attributes: opponent, date, result and shirt number. |
+| `sensor.<name>_points_this_season` | Points scored for the current team this season. Attributes: games, points per game, fouls, free throws, two-pointers and three-pointers. |
+| `sensor.<name>_fouls_this_season` | Fouls for the current team this season. Attributes: games, fouls per game and career fouls. |
+| `sensor.<name>_career_points` | Points scored in every season on PlayHQ. |
 
 Not available, because PlayHQ does not hold it: training sessions.
 

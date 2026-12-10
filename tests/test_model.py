@@ -289,6 +289,32 @@ class PlayerStatistics(unittest.TestCase):
         self.assertIsNone(model.parse_player_stats({}, sample.US))
 
 
+class GameScoresheet(unittest.TestCase):
+    def test_finds_the_players_line(self):
+        line = model.parse_game_stats(sample.SCORESHEET, sample.PROFILE)
+        self.assertEqual(line, model.GameStats(game_id="g2", points=7, fouls=4, number="47"))
+
+    def test_player_on_the_away_side_with_only_fouls(self):
+        line = model.parse_game_stats(sample.SCORESHEET, "opponent")
+        self.assertEqual((line.points, line.fouls, line.number), (0, 2, "9"))
+
+    def test_did_not_play(self):
+        self.assertIsNone(model.parse_game_stats(sample.SCORESHEET, "not-on-the-sheet"))
+
+    def test_game_without_a_scoresheet(self):
+        self.assertIsNone(model.parse_game_stats({}, sample.PROFILE))
+        self.assertIsNone(model.parse_game_stats({"id": "g2", "statistics": None}, sample.PROFILE))
+
+
+class StreakInWords(unittest.TestCase):
+    def test_wording(self):
+        self.assertEqual(model.Record(streak="W3").streak_text, "Won last 3")
+        self.assertEqual(model.Record(streak="L1").streak_text, "Lost last game")
+        self.assertEqual(model.Record(streak="D2").streak_text, "Drew last 2")
+        self.assertEqual(model.Record(streak="L12").streak_text, "Lost last 12")
+        self.assertEqual(model.Record().streak_text, "")
+
+
 class NextGame(unittest.TestCase):
     def setUp(self):
         self.games, _ = fixture()

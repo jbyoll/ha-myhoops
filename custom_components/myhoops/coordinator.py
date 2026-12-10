@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -24,10 +25,13 @@ from .const import (
 )
 from .model import (
     POLL_NORMAL,
+    GameStats,
     LadderRow,
     PlayerStats,
     TeamData,
+    last_result,
     parse_fixture,
+    parse_game_stats,
     parse_ladder,
     parse_player_stats,
     parse_player_teams,
@@ -109,6 +113,25 @@ class MyHoopsCoordinator(DataUpdateCoordinator[TeamData]):
             },
         )
 
+    async def _async_last_game(
+        self, games: tuple, previous: TeamData | None
+    ) -> GameStats | None:
+        """What the followed player scored and fouled in the latest game."""
+        game = last_result(games)
+        if game is None:
+            return None
+        # A finished game's scoresheet does not change, so read it only once.
+        old = previous.player.last_game if previous and previous.player else None
+        if old is not None and old.game_id == game.id:
+            return old
+        try:
+            return parse_game_stats(
+                await self.client.game_scoresheet(game.id), self.profile_id
+            )
+        except (MyHoopsError, KeyError, TypeError, ValueError) as err:
+            _LOGGER.debug("No scoresheet for the last game: %s", err)
+            return None
+
     async def _async_update_data(self) -> TeamData:
         previous = self.data
         if self.profile_id:
@@ -149,6 +172,10 @@ class MyHoopsCoordinator(DataUpdateCoordinator[TeamData]):
                 )
             except (MyHoopsError, KeyError, TypeError, ValueError) as err:
                 _LOGGER.debug("No player statistics: %s", err)
+            if player is not None:
+                player = replace(
+                    player, last_game=await self._async_last_game(games, previous)
+                )
 
         # Check more often around a game, so the score arrives soon after.
         self.update_interval = timedelta(
