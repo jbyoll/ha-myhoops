@@ -1,0 +1,137 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "MyHoops",
+        "description": "Show a basketball team from MyHoops (PlayHQ). No sign-in is needed: this reads the same public fixtures anyone can see on the PlayHQ website.",
+        "menu_options": {
+          "player": "Follow a player (moves to the new team each season)",
+          "club_search": "Follow a team"
+        }
+      },
+      "player": {
+        "title": "Find the player",
+        "data": {
+          "tenant": "State basketball body",
+          "full_name": "Player's full name"
+        },
+        "data_description": {
+          "tenant": "The same choice you make at the top of the MyHoops app.",
+          "full_name": "First and last name as registered with the club. The name is sent to PlayHQ to find the player."
+        }
+      },
+      "profile": {
+        "title": "Choose the player",
+        "data": {
+          "profile_id": "Player"
+        },
+        "data_description": {
+          "profile_id": "The club the player was last seen with is shown in brackets."
+        }
+      },
+      "competition": {
+        "title": "Choose the competition",
+        "description": "{player} is in more than one competition. Add the integration again for the others.",
+        "data": {
+          "team_id": "Competition and team"
+        }
+      },
+      "club_search": {
+        "title": "Find the club",
+        "data": {
+          "tenant": "State basketball body",
+          "club_search": "Club name"
+        },
+        "data_description": {
+          "tenant": "The same choice you make at the top of the MyHoops app.",
+          "club_search": "Part of the name is enough, e.g. the suburb. Associations can be searched too."
+        }
+      },
+      "club": {
+        "title": "Choose the club",
+        "data": {
+          "club_id": "Club"
+        }
+      },
+      "season": {
+        "title": "Choose the season",
+        "description": "Competitions and seasons for {club}.",
+        "data": {
+          "season_id": "Competition and season"
+        }
+      },
+      "team": {
+        "title": "Choose the team",
+        "data": {
+          "team_id": "Team"
+        },
+        "data_description": {
+          "team_id": "The grade is shown in brackets. Add the integration again to follow another team."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not read from PlayHQ. Check the internet connection and try again.",
+      "no_clubs": "No club found with that name. Try a shorter part of the name, and check the state.",
+      "no_seasons": "PlayHQ lists no seasons for that club.",
+      "no_teams": "That club has no teams in that season yet.",
+      "no_players": "No player found with that name. Use the first and last name as registered with the club.",
+      "no_player_teams": "PlayHQ lists no teams for that player. Their profile may be hidden; follow the team instead."
+    },
+    "abort": {
+      "already_configured": "That team or player is already set up.",
+      "reconfigure_successful": "Saved."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "MyHoops options",
+        "data": {
+          "game_minutes": "Length of a game"
+        },
+        "data_description": {
+          "game_minutes": "PlayHQ gives a start time but no end time. This sets how long games last in the calendar."
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "game_today": {
+        "name": "Game today"
+      }
+    },
+    "calendar": {
+      "fixture": {
+        "name": "Fixture"
+      }
+    },
+    "sensor": {
+      "next_game": {
+        "name": "Next game"
+      },
+      "next_opponent": {
+        "name": "Next opponent"
+      },
+      "last_result": {
+        "name": "Last result"
+      },
+      "ladder_position": {
+        "name": "Ladder position"
+      },
+      "season_record": {
+        "name": "Season record"
+      },
+      "last_update": {
+        "name": "Last update"
+      },
+      "season_points": {
+        "name": "Season points"
+      },
+      "career_points": {
+        "name": "Career points"
+      }
+    }
+  }
+}

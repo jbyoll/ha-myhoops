@@ -1,0 +1,141 @@
+# MyHoops for Home Assistant
+
+Brings a community basketball team from **MyHoops** (the PlayHQ basketball app
+used by Basketball Victoria, WA, ACT and Tasmania) into Home Assistant: a
+calendar of every game, the next game with its venue and court, the last
+result, the ladder position and the season record.
+
+Unofficial. Not affiliated with or endorsed by PlayHQ or any basketball body.
+It only reads public data; there is no sign-in and nothing is ever written.
+
+> **Status: early release.** The PlayHQ calls and the fixture/ladder handling
+> have been checked against live data. The Home Assistant side is new and has
+> had little real-world use yet. Please open an issue with what you see.
+
+## What you get
+
+Each player or team you add becomes a device with:
+
+| Entity | What it shows |
+|---|---|
+| `calendar.<team>_fixture` | Every game with its venue, court and address as the location. Played games show the score in the title. Byes and games without a time yet appear as all-day entries. On while a game is being played. |
+| `sensor.<team>_next_game` | Start time of the next game. Attributes: opponent, home or away, round, date, time, venue, court, address, latitude and longitude. |
+| `sensor.<team>_next_opponent` | Who the next game is against. |
+| `sensor.<team>_last_result` | For example "Won 41-26". Attributes give both scores, the opponent and the round. |
+| `sensor.<team>_ladder_position` | Place on the ladder. Attributes: played, won, lost, points, percentage, and the whole ladder as a list. |
+| `sensor.<team>_season_record` | Wins-losses so far, e.g. "5-2". Attributes: points for and against, current streak, games left, club, grade, competition and season. |
+| `binary_sensor.<team>_game_today` | On for the whole of a game day. Attributes give the time, opponent, venue and court. |
+| `sensor.<team>_last_update` | When PlayHQ last answered (diagnostic). |
+
+When you follow a player you also get their own numbers:
+
+| Entity | What it shows |
+|---|---|
+| `sensor.<name>_season_points` | Points scored for the current team this season. Attributes: games, points per game, fouls, free throws, two-pointers and three-pointers. |
+| `sensor.<name>_career_points` | Points scored in every season on PlayHQ, with the same attributes. |
+
+Not available, because PlayHQ does not hold it: training sessions.
+
+## Requirements
+
+- The team plays in a competition run on PlayHQ by **Basketball Victoria,
+  Basketball WA, Basketball ACT or Basketball Tasmania** (the same four that
+  MyHoops covers).
+- Home Assistant 2026.12 or newer.
+
+## Install
+
+1. In HACS, add `https://github.com/jbyoll/ha-myhoops` as a custom repository
+   of type **Integration**, then download it.
+2. Restart Home Assistant.
+3. **Settings > Devices & services > Add integration > MyHoops.**
+4. Choose **Follow a player** or **Follow a team** (below).
+
+Add the integration again for each extra player or team.
+
+### Follow a player (recommended)
+
+Type the player's first and last name as registered with their club and pick
+them from the results. The device is named "<First name> basketball" and
+shows whichever team that player is in. PlayHQ gives a team a new identity
+every season; a followed player's new team is picked up by itself (checked
+every six hours), so entities, dashboards and automations carry on unchanged.
+
+A player in more than one competition (say domestic and representative) is
+asked which one to show; add the integration again for the other.
+
+This uses PlayHQ's public player search, the same one on its website. The
+name is sent to PlayHQ during setup. If a player's profile is hidden, follow
+the team instead.
+
+### Follow a team
+
+Choose the state body, type part of the club's name, then pick the club, the
+season and the team. When the season ends (`season_status` on the season
+record sensor becomes `COMPLETED`), open the integration, choose
+**Reconfigure** and pick the new season's team.
+
+## Options
+
+**Settings > Devices & services > MyHoops > Configure**
+
+| Option | Default | Notes |
+|---|---|---|
+| Length of a game | 50 minutes | PlayHQ gives a start time but no end time. This sets how long games last in the calendar. |
+
+## Example: game-day reminder
+
+```yaml
+automation:
+  - alias: "Basketball: game today"
+    trigger:
+      - platform: time
+        at: "08:00:00"
+    condition:
+      - condition: state
+        entity_id: binary_sensor.sam_basketball_game_today
+        state: "on"
+    action:
+      - service: notify.mobile_app_phone
+        data:
+          title: "Basketball today"
+          message: >-
+            {{ state_attr('binary_sensor.sam_basketball_game_today', 'time') }}
+            v {{ states('sensor.sam_basketball_next_opponent') }} at
+            {{ state_attr('sensor.sam_basketball_next_game', 'venue') }},
+            {{ state_attr('sensor.sam_basketball_next_game', 'court') }}.
+```
+
+## Good to know
+
+- **Privacy.** No account is used. Home Assistant asks PlayHQ for one team's
+  public fixture and ladder, and for a followed player's list of teams; no
+  other service is contacted.
+- **PlayHQ has no documented public API for this.** The integration makes the
+  same calls as the public PlayHQ website, so a PlayHQ update can break it.
+- **How often it checks.** Every 30 minutes; every 5 minutes from an hour
+  before a game until the score is in. There are no live scores during a game.
+- **Outages.** If PlayHQ is down, the entities keep showing the last fixture;
+  check "Last update" to see how old it is. A problem reading the ladder never
+  affects the fixture.
+- **Young grades.** Some grades publish no scores or ladder. The fixture still
+  works; the result shows as "Final" and the ladder position stays unknown.
+- **Not yet seen in real data:** postponed, cancelled and forfeited games,
+  finals, grades with hidden scores, and a followed player changing team at
+  the start of a season. They are handled on a best guess.
+
+## Development
+
+`api.py` and `model.py` do not import Home Assistant, so the tests need only
+Python and aiohttp:
+
+```
+python -m unittest discover -s tests -v
+```
+
+`python tools/live_check.py "club name" "team name"` runs the same code
+against the real PlayHQ site and prints the fixture and ladder.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
