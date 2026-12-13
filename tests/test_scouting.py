@@ -108,6 +108,15 @@ class BuildScouting(unittest.TestCase):
         self.assertIn("#21 has made 3 three-pointers", text)
         self.assertNotIn("haven't made a three-pointer", text)
 
+    def test_low_scoring_grade_gets_no_scorer_or_threes_insight(self):
+        # Like a real under-7 opponent: one basket in nine games.
+        games = tuple(game(f"l{i}", f"x{i}", f"Team {i}", 0 if i else 2, 8) for i in range(9))
+        sheets = {g.id: (line("56", 2 if g.id == "l0" else 0), line("4")) for g in games}
+        text = "\n".join(scout(their_games=games, sheets=sheets).insights)
+        self.assertNotIn("main scorer", text)
+        self.assertNotIn("three-pointer", text)
+        self.assertIn("Record 0-9", text)
+
     def test_no_sheets(self):
         s = scout(sheets={})
         self.assertEqual(s.players, ())

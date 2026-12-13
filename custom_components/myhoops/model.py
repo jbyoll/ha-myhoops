@@ -690,6 +690,10 @@ _SCOUT_MIN_GAMES = 2
 # "Fouls a lot": this many fouls a game, or 4+ fouls in this share of games.
 _FOUL_PRONE_PER_GAME = 2.0
 _FOUL_TROUBLE_SHARE = 1 / 3
+# Below these, a grade scores too little for scorer or three-point insights
+# to mean anything (seen in real under-7 data: "0.2 points a game, 100%").
+_SCOUT_MIN_SCORER_PPG = 2.0
+_SCOUT_MIN_TEAM_PPG_FOR_THREES = 15
 
 
 @dataclass(frozen=True)
@@ -808,7 +812,7 @@ def _insights(s: Scouting, sheet_points: int) -> tuple[str, ...]:
         return tuple(out)
 
     regulars = [p for p in s.players if p.games >= _SCOUT_MIN_GAMES]
-    scorers = [p for p in regulars if p.points > 0]
+    scorers = [p for p in regulars if p.points_per_game >= _SCOUT_MIN_SCORER_PPG]
     if scorers and sheet_points:
         top = scorers[0]
         out.append(
@@ -854,7 +858,15 @@ def _insights(s: Scouting, sheet_points: int) -> tuple[str, ...]:
     shooters = sorted((p for p in s.players if p.three_pointers >= 2), key=lambda p: -p.three_pointers)
     for p in shooters[:2]:
         out.append(f"#{p.number} has made {p.three_pointers} three-pointers. Don't leave them open outside.")
-    if not shooters and s.games_scouted >= 3 and not any(p.three_pointers for p in s.players):
+    team_ppg = s.points_for if s.points_for is not None else (
+        sheet_points / s.games_scouted if s.games_scouted else 0
+    )
+    if (
+        not shooters
+        and s.games_scouted >= 3
+        and team_ppg >= _SCOUT_MIN_TEAM_PPG_FOR_THREES
+        and not any(p.three_pointers for p in s.players)
+    ):
         out.append("They haven't made a three-pointer all season, so pack the key.")
 
     line = max(s.players, key=lambda p: p.free_throws, default=None)
