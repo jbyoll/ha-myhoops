@@ -123,6 +123,9 @@
       "season_record": {
         "name": "Wins and losses"
       },
+      "scouting": {
+        "name": "Next opponent scouting"
+      },
       "last_update": {
         "name": "Last update"
       },

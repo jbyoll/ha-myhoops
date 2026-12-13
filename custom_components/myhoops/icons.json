@@ -26,6 +26,9 @@
       "season_record": {
         "default": "mdi:trophy-outline"
       },
+      "scouting": {
+        "default": "mdi:binoculars"
+      },
       "last_update": {
         "default": "mdi:cloud-check"
       },

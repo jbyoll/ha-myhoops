@@ -7,7 +7,7 @@ on the time is given "now" by the caller, which keeps the tests repeatable.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta, tzinfo
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -120,6 +120,7 @@ class Game:
     away: str                     # away team's name
     is_home: bool
     opponent: str
+    opponent_id: str = ""         # PlayHQ's code for the other team ("" in finals placeholders)
     venue: str = ""               # e.g. "Northside Stadium"
     court: str = ""               # e.g. "Court 5"
     address: str = ""             # street, suburb, state and postcode
@@ -230,6 +231,8 @@ class TeamData:
     # Only for an entry that follows a player, and only once PlayHQ has
     # answered with their statistics.
     player: PlayerStats | None = None
+    # The next opponent's season, scouted from their scoresheets.
+    scouting: Scouting | None = None
 
     @property
     def ladder_row(self) -> LadderRow | None:
@@ -385,6 +388,18 @@ def parse_player_stats(raw: dict[str, Any], team_id: str) -> PlayerStats | None:
     return PlayerStats(season=season, career=career)
 
 
+def _line_stats(line: dict[str, Any]) -> Stats:
+    """One scoresheet line's numbers.
+
+    Same statistic names as the season totals, but each row is
+    {count, type: {value}} here rather than {count, details: {value}}.
+    """
+    return _stats(
+        [{"count": row.get("count"), "details": row.get("type")}
+         for row in line.get("statistics") or []]
+    )
+
+
 def parse_game_stats(raw: dict[str, Any], profile_id: str) -> GameStats | None:
     """Find one player's line on a game's scoresheet.
 
@@ -397,12 +412,7 @@ def parse_game_stats(raw: dict[str, Any], profile_id: str) -> GameStats | None:
             profile = (line.get("player") or {}).get("profile") or {}
             if profile.get("id") != profile_id:
                 continue
-            # Same statistic names as the season totals, but each row is
-            # {count, type: {value}} here rather than {count, details: {value}}.
-            totals = _stats(
-                [{"count": row.get("count"), "details": row.get("type")}
-                 for row in line.get("statistics") or []]
-            )
+            totals = _line_stats(line)
             return GameStats(
                 game_id=str(raw.get("id") or ""),
                 points=totals.points,
@@ -501,6 +511,7 @@ def _parse_game(raw: dict, round_: dict, team_id: str, fallback: tzinfo) -> Game
         away=_name(away),
         is_home=is_home,
         opponent=_name(away if is_home else home),
+        opponent_id=str((away if is_home else home).get("id") or ""),
         venue=_name(venue),
         court=_name(court),
         address=address,
@@ -666,3 +677,279 @@ def poll_seconds(games: tuple[Game, ...], now: datetime, length: timedelta) -> i
         if game.start - _BEFORE_GAME <= now <= game.start + length + _AFTER_GAME:
             return POLL_GAME
     return POLL_NORMAL
+
+
+# ---- Scouting the next opponent ------------------------------------------------
+#
+# Built from the opponent's own scoresheets: every player line has a shirt
+# number and that game's points (by 1, 2 and 3) and fouls. Players are only
+# ever identified by shirt number here.
+
+# A player needs this many games before they are called out in an insight.
+_SCOUT_MIN_GAMES = 2
+# "Fouls a lot": this many fouls a game, or 4+ fouls in this share of games.
+_FOUL_PRONE_PER_GAME = 2.0
+_FOUL_TROUBLE_SHARE = 1 / 3
+
+
+@dataclass(frozen=True)
+class SheetLine:
+    """One player's line on one game's scoresheet."""
+
+    number: str
+    points: int = 0
+    fouls: int = 0
+    free_throws: int = 0
+    two_pointers: int = 0
+    three_pointers: int = 0
+
+
+def parse_sheet_side(raw: dict[str, Any], side: str) -> tuple[SheetLine, ...]:
+    """Every player line for one side ("home" or "away") of a scoresheet."""
+    sheet = raw.get("statistics") or {}
+    lines = []
+    for line in (sheet.get(side) or {}).get("players") or []:
+        totals = _line_stats(line)
+        lines.append(
+            SheetLine(
+                number=str(line.get("playerNumber") or "?"),
+                points=totals.points,
+                fouls=totals.fouls,
+                free_throws=totals.free_throws,
+                two_pointers=totals.two_pointers,
+                three_pointers=totals.three_pointers,
+            )
+        )
+    return tuple(lines)
+
+
+@dataclass(frozen=True)
+class ScoutPlayer:
+    """One opposing shirt number's numbers over the games scouted."""
+
+    number: str
+    games: int = 0
+    points: int = 0
+    fouls: int = 0
+    free_throws: int = 0
+    two_pointers: int = 0
+    three_pointers: int = 0
+    foul_trouble: int = 0     # games with 4 or more fouls
+    fouled_out: int = 0       # games with 5 or more fouls
+    share: float = 0.0        # share of the team's sheet points, 0 to 1
+
+    @property
+    def points_per_game(self) -> float:
+        return round(self.points / self.games, 1) if self.games else 0.0
+
+    @property
+    def fouls_per_game(self) -> float:
+        return round(self.fouls / self.games, 1) if self.games else 0.0
+
+
+@dataclass(frozen=True)
+class CommonOpponent:
+    """A team both sides have played, with each side's winning margins."""
+
+    team: str
+    ours: tuple[int, ...]     # our score minus theirs, per game
+    theirs: tuple[int, ...]   # the opponent's score minus theirs, per game
+
+
+@dataclass(frozen=True)
+class Scouting:
+    """What the next opponent's season says about them."""
+
+    opponent: str
+    opponent_id: str
+    games_played: int = 0
+    games_scouted: int = 0    # played games with player lines on the sheet
+    wins: int = 0
+    losses: int = 0
+    draws: int = 0
+    points_for: float | None = None       # a game, where scores are known
+    points_against: float | None = None
+    form: str = ""            # latest results, oldest first, e.g. "WWLW"
+    players: tuple[ScoutPlayer, ...] = ()  # most points a game first
+    common: tuple[CommonOpponent, ...] = ()
+    insights: tuple[str, ...] = ()
+
+    @property
+    def record(self) -> str:
+        base = f"{self.wins}-{self.losses}"
+        return f"{base}-{self.draws}" if self.draws else base
+
+
+def _margins(margins: tuple[int, ...]) -> str:
+    """(4, -2) -> 'won by 4, lost by 2'."""
+    words = []
+    for m in margins:
+        words.append(f"won by {m}" if m > 0 else (f"lost by {-m}" if m < 0 else "drew"))
+    return ", ".join(words)
+
+
+def _plural(count: int, word: str) -> str:
+    return f"{count} {word}" if count == 1 else f"{count} {word}s"
+
+
+def _insights(s: Scouting, sheet_points: int) -> tuple[str, ...]:
+    """Short, plain sentences for a player before the game."""
+    if s.games_played == 0:
+        return ("They haven't played a game yet this season.",)
+    out: list[str] = []
+    if s.points_for is not None:
+        out.append(
+            f"Record {s.record}"
+            + (f", last {len(s.form)}: {' '.join(s.form)} (latest on the right)" if s.form else "")
+            + f". They score {s.points_for:g} and concede {s.points_against:g} a game."
+        )
+    if s.games_scouted == 0:
+        out.append("No scoresheets with player numbers yet, so no player insights.")
+        return tuple(out)
+
+    regulars = [p for p in s.players if p.games >= _SCOUT_MIN_GAMES]
+    scorers = [p for p in regulars if p.points > 0]
+    if scorers and sheet_points:
+        top = scorers[0]
+        out.append(
+            f"#{top.number} is their main scorer: {top.points_per_game:g} points a game, "
+            f"{round(top.share * 100)}% of their points ({_plural(top.games, 'game')})."
+        )
+        if len(scorers) > 1:
+            second = scorers[1]
+            pair = top.share + second.share
+            if pair >= 0.6:
+                out.append(
+                    f"#{top.number} and #{second.number} score {round(pair * 100)}% of "
+                    "their points between them. Slow those two down and they struggle."
+                )
+            elif second.points_per_game >= 4:
+                out.append(
+                    f"#{second.number} is next with {second.points_per_game:g} points a game."
+                )
+        if top.share < 0.25 and len(scorers) >= 4:
+            out.append("Scoring is spread around: no one scores more than a quarter of their points.")
+
+    prone = sorted(
+        (
+            p for p in regulars
+            if p.fouls_per_game >= _FOUL_PRONE_PER_GAME
+            or p.foul_trouble >= max(1, round(p.games * _FOUL_TROUBLE_SHARE))
+        ),
+        # Most foul trouble first (4+ fouls, then fouling out), then fouls a game.
+        key=lambda p: (-(p.foul_trouble + p.fouled_out), -p.fouls_per_game),
+    )
+    for p in prone[:2]:
+        extra = []
+        if p.foul_trouble:
+            extra.append(f"4+ fouls in {p.foul_trouble} of {p.games} games")
+        if p.fouled_out:
+            extra.append("fouled out " + ("once" if p.fouled_out == 1 else f"{p.fouled_out} times"))
+        out.append(
+            f"#{p.number} fouls a lot: {p.fouls_per_game:g} a game"
+            + (f" ({', '.join(extra)})" if extra else "")
+            + ". Driving at them could draw fouls."
+        )
+
+    shooters = sorted((p for p in s.players if p.three_pointers >= 2), key=lambda p: -p.three_pointers)
+    for p in shooters[:2]:
+        out.append(f"#{p.number} has made {p.three_pointers} three-pointers. Don't leave them open outside.")
+    if not shooters and s.games_scouted >= 3 and not any(p.three_pointers for p in s.players):
+        out.append("They haven't made a three-pointer all season, so pack the key.")
+
+    line = max(s.players, key=lambda p: p.free_throws, default=None)
+    if line is not None and line.free_throws >= 4:
+        out.append(f"#{line.number} has made {line.free_throws} free throws, the most on their team.")
+
+    for c in s.common[:3]:
+        out.append(f"Both played {c.team}: they {_margins(c.theirs)}; we {_margins(c.ours)}.")
+    return tuple(out)
+
+
+def build_scouting(
+    opponent: str,
+    opponent_id: str,
+    their_games: tuple[Game, ...],
+    sheets: dict[str, tuple[SheetLine, ...]],
+    our_games: tuple[Game, ...] = (),
+    our_id: str = "",
+) -> Scouting:
+    """Scout an opponent from their fixture (seen from their side) and sheets.
+
+    sheets maps a game id to the opponent's own lines on that game's sheet.
+    our_games (seen from our side) finds teams both have played.
+    """
+    played = [g for g in their_games if g.played]
+    scored = [g for g in played if g.our_score is not None and g.their_score is not None]
+    record = season_record(tuple(played))
+    letters = {WON: "W", LOST: "L", DRAWN: "D"}
+    form = "".join(letters[g.outcome] for g in played if g.outcome)[-5:]
+
+    totals: dict[str, dict[str, int]] = {}
+    scouted = 0
+    sheet_points = 0
+    for game in played:
+        lines = sheets.get(game.id) or ()
+        if not lines:
+            continue
+        scouted += 1
+        for line in lines:
+            row = totals.setdefault(line.number, dict.fromkeys(
+                ("games", "points", "fouls", "free_throws", "two_pointers",
+                 "three_pointers", "foul_trouble", "fouled_out"), 0))
+            row["games"] += 1
+            row["points"] += line.points
+            row["fouls"] += line.fouls
+            row["free_throws"] += line.free_throws
+            row["two_pointers"] += line.two_pointers
+            row["three_pointers"] += line.three_pointers
+            row["foul_trouble"] += line.fouls >= 4
+            row["fouled_out"] += line.fouls >= 5
+            sheet_points += line.points
+    players = tuple(
+        sorted(
+            (
+                ScoutPlayer(
+                    number=number,
+                    share=(row["points"] / sheet_points) if sheet_points else 0.0,
+                    **row,
+                )
+                for number, row in totals.items()
+            ),
+            key=lambda p: (-p.points_per_game, -p.points, p.number),
+        )
+    )
+
+    def margins(games: tuple[Game, ...] | list[Game], skip: set[str]) -> dict[str, tuple[str, list[int]]]:
+        found: dict[str, tuple[str, list[int]]] = {}
+        for g in games:
+            if not g.played or g.our_score is None or g.their_score is None:
+                continue
+            if not g.opponent_id or g.opponent_id in skip:
+                continue
+            found.setdefault(g.opponent_id, (g.opponent, []))[1].append(g.our_score - g.their_score)
+        return found
+
+    skip = {opponent_id, our_id}
+    ours, theirs = margins(our_games, skip), margins(played, skip)
+    common = tuple(
+        CommonOpponent(team=theirs[k][0], ours=tuple(ours[k][1]), theirs=tuple(theirs[k][1]))
+        for k in theirs
+        if k in ours
+    )
+
+    scouting = Scouting(
+        opponent=opponent,
+        opponent_id=opponent_id,
+        games_played=len(played),
+        games_scouted=scouted,
+        wins=record.wins,
+        losses=record.losses,
+        draws=record.draws,
+        points_for=round(sum(g.our_score for g in scored) / len(scored), 1) if scored else None,
+        points_against=round(sum(g.their_score for g in scored) / len(scored), 1) if scored else None,
+        form=form,
+        players=players,
+        common=common,
+    )
+    return replace(scouting, insights=_insights(scouting, sheet_points))

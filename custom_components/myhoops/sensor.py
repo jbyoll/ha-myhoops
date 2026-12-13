@@ -24,6 +24,48 @@ from .entity import MyHoopsEntity
 from .model import Game, Stats, TeamData, last_result, next_game, season_record
 
 
+def _scouted(coord: MyHoopsCoordinator, data: TeamData, now: datetime) -> int | None:
+    """How many of the next opponent's games have player numbers to go on."""
+    return data.scouting.games_scouted if data.scouting else None
+
+
+def _scouting_attrs(coord: MyHoopsCoordinator, data: TeamData, now: datetime) -> dict[str, Any]:
+    """The scouting report: insights in words, and a line per shirt number."""
+    s = data.scouting
+    if s is None:
+        return {}
+    return {
+        "opponent": s.opponent,
+        "games_played": s.games_played,
+        "record": s.record,
+        "form": s.form,
+        "points_for": s.points_for,
+        "points_against": s.points_against,
+        "insights": list(s.insights),
+        "players": [
+            {
+                "number": p.number,
+                "games": p.games,
+                "points_per_game": p.points_per_game,
+                "share_of_points": round(p.share * 100),
+                "fouls_per_game": p.fouls_per_game,
+                "foul_trouble_games": p.foul_trouble,
+                "fouled_out_games": p.fouled_out,
+                "points": p.points,
+                "fouls": p.fouls,
+                "free_throws": p.free_throws,
+                "two_pointers": p.two_pointers,
+                "three_pointers": p.three_pointers,
+            }
+            for p in s.players
+        ],
+        "common_opponents": [
+            {"team": c.team, "ours": list(c.ours), "theirs": list(c.theirs)}
+            for c in s.common
+        ],
+    }
+
+
 def _game_attrs(game: Game | None) -> dict[str, Any]:
     """Details of one game, as attributes a card or template can use."""
     if game is None:
@@ -276,6 +318,12 @@ SENSORS: tuple[MyHoopsSensorDescription, ...] = (
     ),
     MyHoopsSensorDescription(key="season_record", value=_record, attrs=_record_attrs),
     MyHoopsSensorDescription(
+        key="scouting",
+        native_unit_of_measurement="games",
+        value=_scouted,
+        attrs=_scouting_attrs,
+    ),
+    MyHoopsSensorDescription(
         key="last_update",
         device_class=SensorDeviceClass.TIMESTAMP,
         entity_category=EntityCategory.DIAGNOSTIC,
@@ -299,7 +347,9 @@ class MyHoopsSensor(MyHoopsEntity, SensorEntity):
 
     entity_description: MyHoopsSensorDescription
     # The whole ladder is for cards; no need to keep every copy in history.
-    _unrecorded_attributes = frozenset({"ladder"})
+    _unrecorded_attributes = frozenset(
+        {"ladder", "insights", "players", "common_opponents"}
+    )
 
     def __init__(
         self, coordinator: MyHoopsCoordinator, description: MyHoopsSensorDescription

@@ -24,6 +24,7 @@ Each player or team you add becomes a device with:
 | `sensor.<team>_last_result` | For example "Won 41-26". Attributes give both scores, the opponent and the round. |
 | `sensor.<team>_ladder_position` | Place on the ladder. Attributes: played, won, lost, points, percentage, and the whole ladder as a list. |
 | `sensor.<team>_wins_and_losses` | Wins-losses so far, e.g. "5-2" means 5 wins and 2 losses (a third number is draws). Attributes: the current streak in words ("Won last 3"), team points for and against, games left, club, grade, competition and season. |
+| `sensor.<team>_next_opponent_scouting` | A scouting report on the next opponent, from their own scoresheets this season (see below). The state is how many of their games had player numbers to go on. |
 | `binary_sensor.<team>_game_today` | On for the whole of a game day. Attributes give the time, opponent, venue and court. |
 | `sensor.<team>_last_update` | When PlayHQ last answered (diagnostic). |
 
@@ -37,6 +38,35 @@ When you follow a player you also get their own numbers:
 | `sensor.<name>_career_points` | Points scored in every season on PlayHQ. |
 
 Not available, because PlayHQ does not hold it: training sessions.
+
+## Scouting the next opponent
+
+PlayHQ's public scoresheets list every player on both sides by shirt number,
+with their points (free throws, twos and threes) and fouls. The scouting
+sensor reads the next opponent's sheets for the season so far and sums them
+up per shirt number. Attributes:
+
+- `insights`: short sentences to pass on before the game, for example
+  "#32 is their main scorer: 9.8 points a game, 36% of their points (8 games)."
+  or "#15 fouls a lot: 2.3 a game (4+ fouls in 3 of 7 games, fouled out once)."
+  They also cover three-point shooters, free throws, recent form, and teams
+  you have both played.
+- `players`: one line per shirt number: games, points a game, share of the
+  team's points, fouls a game, games with 4+ fouls, games fouled out, free
+  throws, twos and threes. Most points a game first.
+- `opponent`, `record`, `form`, `points_for`, `points_against`, `games_played`,
+  `common_opponents`.
+
+Players are only identified by shirt number; no names are requested. Junior
+seasons are short, so read these as hints: every line says how many games it
+is based on. Some grades hide scores or leave sheets empty; then there is
+less to go on.
+
+The report is refreshed every six hours. Each finished game's sheet is read
+once and kept, so after the first check this costs one or two requests.
+To see a report without Home Assistant:
+`python tools/scout_check.py <team-id>` (the 8-character code at the end of a
+team's PlayHQ page address).
 
 ## Requirements
 
@@ -115,6 +145,9 @@ automation:
   other service is contacted.
 - **PlayHQ has no documented public API for this.** The integration makes the
   same calls as the public PlayHQ website, so a PlayHQ update can break it.
+- **Scouting** asks PlayHQ for the next opponent's fixture and each of their
+  game scoresheets: about ten requests the first time, then one or two every
+  six hours.
 - **How often it checks.** Every 30 minutes; every 5 minutes from an hour
   before a game until the score is in. There are no live scores during a game.
 - **Outages.** If PlayHQ is down, the entities keep showing the last fixture;

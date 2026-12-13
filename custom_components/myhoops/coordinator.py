@@ -28,13 +28,18 @@ from .model import (
     GameStats,
     LadderRow,
     PlayerStats,
+    Scouting,
+    SheetLine,
     TeamData,
+    build_scouting,
     last_result,
+    next_game,
     parse_fixture,
     parse_game_stats,
     parse_ladder,
     parse_player_stats,
     parse_player_teams,
+    parse_sheet_side,
     parse_team,
     pick_team,
     poll_seconds,
@@ -45,6 +50,9 @@ _LOGGER = logging.getLogger(__name__)
 # How often to ask which team a followed player is in. Teams change twice a
 # year, so a few times a day is plenty.
 _PLAYER_CHECK = timedelta(hours=6)
+# How often to scout the next opponent again. Their results only change once
+# a week, and each finished scoresheet is read only once (see _sheets).
+_SCOUT_EVERY = timedelta(hours=6)
 
 
 class MyHoopsCoordinator(DataUpdateCoordinator[TeamData]):
@@ -73,6 +81,10 @@ class MyHoopsCoordinator(DataUpdateCoordinator[TeamData]):
         self._player_checked: datetime | None = None
         # When PlayHQ last answered properly (shown by the "last update" sensor).
         self.last_success: datetime | None = None
+        # Scouting: when it was last done, and the opponents' scoresheet lines
+        # by game id. A finished game's sheet does not change, so it is kept.
+        self._scouted_at: datetime | None = None
+        self._sheets: dict[str, tuple[SheetLine, ...]] = {}
 
     @callback
     def async_tick(self, now: datetime) -> None:
@@ -132,6 +144,52 @@ class MyHoopsCoordinator(DataUpdateCoordinator[TeamData]):
             _LOGGER.debug("No scoresheet for the last game: %s", err)
             return None
 
+    async def _async_scouting(
+        self, team_id: str, games: tuple, previous: Scouting | None
+    ) -> Scouting | None:
+        """The next opponent's season, from their fixture and scoresheets.
+
+        A bonus like the ladder: any problem keeps the last report for the
+        same opponent, and never affects the fixture.
+        """
+        now = dt_util.utcnow()
+        game = next_game(games, dt_util.now(), self.game_length)
+        if game is None or not game.opponent_id:
+            return None
+        same = previous is not None and previous.opponent_id == game.opponent_id
+        if same and self._scouted_at and now - self._scouted_at < _SCOUT_EVERY:
+            return previous
+        try:
+            _, rounds = await self.client.team_fixture(game.opponent_id)
+            theirs, _ = parse_fixture(
+                rounds, game.opponent_id, dt_util.get_default_time_zone()
+            )
+        except (MyHoopsError, KeyError, TypeError, ValueError) as err:
+            _LOGGER.debug("Could not scout %s: %s", game.opponent, err)
+            return previous if same else None
+        sheets: dict[str, tuple[SheetLine, ...]] = {}
+        for their_game in theirs:
+            if not their_game.played:
+                continue
+            if their_game.id not in self._sheets:
+                try:
+                    raw = await self.client.game_scoresheet(their_game.id)
+                    lines = parse_sheet_side(
+                        raw, "home" if their_game.is_home else "away"
+                    )
+                except (MyHoopsError, KeyError, TypeError, ValueError) as err:
+                    _LOGGER.debug("No scoresheet for game %s: %s", their_game.id, err)
+                    continue
+                if not lines:
+                    # Not filled in yet, perhaps: ask again next time.
+                    continue
+                self._sheets[their_game.id] = lines
+            sheets[their_game.id] = self._sheets[their_game.id]
+        self._scouted_at = now
+        return build_scouting(
+            game.opponent, game.opponent_id, theirs, sheets, games, team_id
+        )
+
     async def _async_update_data(self) -> TeamData:
         previous = self.data
         if self.profile_id:
@@ -177,11 +235,20 @@ class MyHoopsCoordinator(DataUpdateCoordinator[TeamData]):
                     player, last_game=await self._async_last_game(games, previous)
                 )
 
+        scouting = await self._async_scouting(
+            team.id, games, previous.scouting if same_team else None
+        )
+
         # Check more often around a game, so the score arrives soon after.
         self.update_interval = timedelta(
             seconds=poll_seconds(games, dt_util.now(), self.game_length)
         )
         self.last_success = dt_util.utcnow()
         return TeamData(
-            team=team, games=games, byes=byes, ladder=ladder, player=player
+            team=team,
+            games=games,
+            byes=byes,
+            ladder=ladder,
+            player=player,
+            scouting=scouting,
         )
