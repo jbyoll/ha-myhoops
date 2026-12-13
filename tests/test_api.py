@@ -52,6 +52,11 @@ class FakePlayHQ:
         headers = headers or {}
         if headers.get("Origin") != "https://www.playhq.com" or not headers.get("tenant"):
             return FakeReply(404, None)
+        # The live service only answers to the state body's short code.
+        if url == api.SPECTATOR_URL and (
+            headers.get("tenant") != "bv" or headers.get("x-phq-tenant") != "bv"
+        ):
+            return FakeReply(200, {"errors": [{"message": "Unknown tenant"}], "data": None})
         return FakeReply(200, {"data": self._answer(json["operationName"], json["variables"])})
 
     def _answer(self, operation, variables):
@@ -115,6 +120,10 @@ class FakePlayHQ:
             return {"discoverGame": sample.SCORESHEET}
         if operation == "GradeLadder":
             return {"discoverGrade": sample.LADDER}
+        if operation == "TenantLabel":
+            return {"tenantConfiguration": {"label": "bv"}}
+        if operation == "LiveGame":
+            return {"game": sample.LIVE_FINAL if variables["id"] == "g9" else None}
         raise AssertionError(operation)
 
 
@@ -188,6 +197,43 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(sheet["statistics"]["home"]["players"]), 2)
         self.assertEqual(self.site.calls[0][1:], ("DiscoverGame", {"gameID": "g2"}))
         self.assertEqual(await self.client.game_scoresheet("nope"), {})
+
+    async def test_live_game_uses_the_short_tenant_code(self):
+        game = await self.client.live_game("g9")
+        self.assertEqual(game["status"], "FINAL")
+        # The short code is looked up on the main API, then the live service asked.
+        self.assertEqual([c[:2] for c in self.site.calls], [
+            (api.API_URL, "TenantLabel"), (api.SPECTATOR_URL, "LiveGame"),
+        ])
+
+    async def test_short_tenant_code_is_asked_only_once(self):
+        await self.client.live_game("g9")
+        await self.client.live_game("g9")
+        asked = [c[1] for c in self.site.calls]
+        self.assertEqual(asked.count("TenantLabel"), 1)
+        self.assertEqual(asked.count("LiveGame"), 2)
+
+    async def test_live_game_the_service_does_not_know(self):
+        self.assertEqual(await self.client.live_game("nope"), {})
+
+    async def test_game_not_yet_on_the_live_service(self):
+        # The real reply before tip-off (December 2026).
+        await self.client.tenant_label()
+        self.site.override = (200, {"errors": [{"message":
+            "game could not be found or was not electronically scored"}], "data": None})
+        self.assertEqual(await self.client.live_game("343fd399"), {})
+
+    async def test_other_live_errors_are_still_errors(self):
+        await self.client.tenant_label()
+        self.site.override = (200, {"errors": [{"message": "Cannot query field"}], "data": None})
+        with self.assertRaises(api.MyHoopsError):
+            await self.client.live_game("g9")
+
+    async def test_asking_too_often(self):
+        for status in (403, 429):
+            self.site.override = (status, None)
+            with self.assertRaises(api.MyHoopsRateLimited):
+                await self.client.team_fixture(sample.US)
 
     async def test_unknown_team(self):
         with self.assertRaises(api.MyHoopsNotFound):

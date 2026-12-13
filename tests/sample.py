@@ -216,3 +216,49 @@ SCORESHEET = {
         "away": {"players": [sheet_line("opponent", "9", TOTAL_FOULS=2)]},
     },
 }
+
+
+# ---- Live scores (the "game centre" service) ------------------------------------
+
+def _live_side(total, periods):
+    """One side of a live reply: total score and {period value: points}."""
+    return {
+        "statistics": [{"type": {"value": "TOTAL_SCORE"}, "count": total}],
+        "periods": [
+            {"period": {"value": value},
+             "statistics": [{"type": {"value": "TOTAL_SCORE"}, "count": points},
+                            {"type": {"value": "2_POINT_SCORE"}, "count": points // 2}]}
+            for value, points in periods.items()
+        ],
+    }
+
+
+# A finished under-7 game, shaped exactly like a real reply (December 2026).
+LIVE_FINAL = {
+    "id": "g9", "status": "FINAL", "break": "END_OF_PERIOD",
+    "updatedAt": "2026-12-08T10:28:21Z", "lastEventRecordedAt": "2026-12-08T06:14:51Z",
+    "clock": {"period": "1st Half", "periodValue": "FIRST_HALF", "time": "00:00",
+              "status": "RESUME", "lastUpdatedAt": "1796725701319", "overtimeSequenceNo": None},
+    "result": {"currentPeriod": {"value": None},
+               "home": _live_side(10, {"FIRST_HALF": 10}),
+               "away": _live_side(22, {"FIRST_HALF": 22})},
+}
+
+# A game in the second half, clock running (invented from the same shape).
+LIVE_SECOND_HALF = {
+    "id": "g9", "status": "IN_PROGRESS", "break": None,
+    "updatedAt": "2026-12-15T07:40:00Z", "lastEventRecordedAt": "2026-12-15T07:39:50Z",
+    "clock": {"period": "2nd Half", "periodValue": "SECOND_HALF", "time": "07:42",
+              "status": "RESUME", "lastUpdatedAt": "1797320390000", "overtimeSequenceNo": None},
+    "result": {"currentPeriod": {"value": "SECOND_HALF"},
+               "home": _live_side(18, {"FIRST_HALF": 12, "SECOND_HALF": 6}),
+               "away": _live_side(14, {"FIRST_HALF": 8, "SECOND_HALF": 6})},
+}
+
+# A game not yet started: nothing scored, no clock, no events.
+LIVE_NOT_STARTED = {
+    "id": "g9", "status": "UPCOMING", "break": None, "updatedAt": None,
+    "lastEventRecordedAt": None, "clock": None,
+    "result": {"currentPeriod": None, "home": {"statistics": [], "periods": []},
+               "away": {"statistics": [], "periods": []}},
+}

@@ -143,6 +143,23 @@
       },
       "last_game_fouls": {
         "name": "Fouls last game"
+      },
+      "live_game": {
+        "name": "Live game",
+        "state": {
+          "no_game": "No game",
+          "not_started": "Not started",
+          "live": "Live",
+          "break": "Break",
+          "final": "Final",
+          "called_off": "Called off"
+        }
+      },
+      "live_our_score": {
+        "name": "Live score (us)"
+      },
+      "live_their_score": {
+        "name": "Live score (them)"
       }
     }
   }

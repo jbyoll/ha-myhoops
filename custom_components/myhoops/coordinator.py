@@ -85,6 +85,8 @@ class MyHoopsCoordinator(DataUpdateCoordinator[TeamData]):
         # by game id. A finished game's sheet does not change, so it is kept.
         self._scouted_at: datetime | None = None
         self._sheets: dict[str, tuple[SheetLine, ...]] = {}
+        # The live-score follower (live.LiveCoordinator), set up in __init__.py.
+        self.live: Any = None
 
     @callback
     def async_tick(self, now: datetime) -> None:

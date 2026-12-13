@@ -965,3 +965,193 @@ def build_scouting(
         common=common,
     )
     return replace(scouting, insights=_insights(scouting, sheet_points))
+
+
+# ---- Live scores while a game is on --------------------------------------------
+#
+# Read from PlayHQ's live "game centre" service (the one the MyHoops app uses).
+# Only a finished game has been seen in real data so far (December 2026): its
+# status was FINAL, with break END_OF_PERIOD and a stopped clock at 00:00. The
+# in-game values (status, clock status) are read loosely for that reason.
+
+# How often to ask for the live score while a game is being watched.
+POLL_LIVE = 20
+# Start watching this long before tip-off (teams warm up; scorers start early)...
+_LIVE_BEFORE = timedelta(minutes=15)
+# ...and keep watching this long after the game should have ended, so a game
+# that runs late is followed to the end and the final score stays up a while.
+_LIVE_AFTER = timedelta(minutes=45)
+
+# What the live sensor says.
+LIVE_NO_GAME = "no_game"          # no game around now
+LIVE_NOT_STARTED = "not_started"  # game soon, nothing scored yet
+LIVE_ON = "live"                  # being played
+LIVE_BREAK = "break"              # quarter time, half time...
+LIVE_FINAL = "final"              # over
+LIVE_CALLED_OFF = "called_off"    # cancelled, postponed, abandoned
+LIVE_STATES = (
+    LIVE_NO_GAME, LIVE_NOT_STARTED, LIVE_ON, LIVE_BREAK, LIVE_FINAL, LIVE_CALLED_OFF
+)
+
+# Short names for periods, e.g. for a "Q1 Q2 Q3 Q4" row on a scoreboard.
+_PERIOD_SHORT = {
+    "FIRST_HALF": "H1",
+    "SECOND_HALF": "H2",
+    "FIRST_QUARTER": "Q1",
+    "SECOND_QUARTER": "Q2",
+    "THIRD_QUARTER": "Q3",
+    "FOURTH_QUARTER": "Q4",
+}
+# The usual name for a break after a given period.
+_BREAK_NAME = {
+    "FIRST_HALF": "Half time",
+    "FIRST_QUARTER": "Quarter time",
+    "SECOND_QUARTER": "Half time",
+    "THIRD_QUARTER": "Three-quarter time",
+}
+
+
+@dataclass(frozen=True)
+class LivePeriod:
+    """One period's points for each side."""
+
+    period: str                   # PlayHQ's value, e.g. FIRST_HALF
+    label: str                    # short name, e.g. H1 or Q3
+    home: int | None
+    away: int | None
+
+
+@dataclass(frozen=True)
+class LiveGame:
+    """One game as it stands right now."""
+
+    game_id: str
+    state: str                    # one of LIVE_STATES
+    status: str                   # PlayHQ's raw status, e.g. FINAL
+    period: str                   # e.g. "1st Half" ("" before tip-off)
+    period_value: str             # e.g. FIRST_HALF
+    clock: str                    # game clock as last reported, e.g. "07:42"
+    clock_running: bool           # the clock was running when last reported
+    clock_updated: datetime | None
+    break_name: str               # e.g. "Half time" during a break, else ""
+    home_score: int | None
+    away_score: int | None
+    periods: tuple[LivePeriod, ...] = ()
+    last_event: datetime | None = None
+    updated: datetime | None = None
+    # PlayHQ's own words, kept so real in-game values can be checked later.
+    raw_break: str = ""
+    raw_clock_status: str = ""
+
+
+def _total(rows: Any) -> int | None:
+    """The TOTAL_SCORE count from a list of statistics, if there is one."""
+    for row in rows or ():
+        if ((row or {}).get("type") or {}).get("value") == "TOTAL_SCORE":
+            return _whole(row.get("count"))
+    return None
+
+
+def _instant(value: Any) -> datetime | None:
+    """A PlayHQ time: ISO text ("2026-12-08T06:14:51Z") or milliseconds as text."""
+    if value in (None, ""):
+        return None
+    text = str(value)
+    try:
+        if text.isdigit():
+            return datetime.fromtimestamp(int(text) / 1000, tz=ZoneInfo("UTC"))
+        return datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def _short_period(value: str) -> str:
+    """FIRST_HALF -> H1; anything unknown -> 'Overtime 1' style title case."""
+    return _PERIOD_SHORT.get(value) or value.replace("_", " ").title()
+
+
+def parse_live(raw: dict[str, Any]) -> LiveGame | None:
+    """Tidy the live service's reply for one game. None if it sent nothing."""
+    if not raw or not raw.get("id"):
+        return None
+    status = str(raw.get("status") or "").upper()
+    clock = raw.get("clock") or {}
+    result = raw.get("result") or {}
+    home = result.get("home") or {}
+    away = result.get("away") or {}
+
+    # Per-period scores, in the order PlayHQ lists them, both sides side by side.
+    by_period: dict[str, list[int | None]] = {}
+    for index, side in enumerate((home, away)):
+        for row in side.get("periods") or ():
+            value = ((row or {}).get("period") or {}).get("value")
+            if value:
+                by_period.setdefault(value, [None, None])[index] = _total(
+                    row.get("statistics")
+                )
+    periods = tuple(
+        LivePeriod(value, _short_period(value), scores[0], scores[1])
+        for value, scores in by_period.items()
+    )
+
+    home_score = _total(home.get("statistics"))
+    away_score = _total(away.get("statistics"))
+    period_value = str(clock.get("periodValue") or "")
+    on_break = str(raw.get("break") or "")
+    last_event = _instant(raw.get("lastEventRecordedAt"))
+
+    if any(word in status for word in _CALLED_OFF):
+        state = LIVE_CALLED_OFF
+    elif status in ("FINAL", "COMPLETED", "COMPLETE"):
+        state = LIVE_FINAL
+    elif status in ("UPCOMING", "SCHEDULED", "NOT_STARTED"):
+        # Said outright: trust it over whatever the clock has been set to.
+        state = LIVE_NOT_STARTED
+    elif last_event is None and not home_score and not away_score and not period_value:
+        state = LIVE_NOT_STARTED
+    elif on_break:
+        state = LIVE_BREAK
+    else:
+        state = LIVE_ON
+
+    break_name = ""
+    if state == LIVE_BREAK:
+        break_name = _BREAK_NAME.get(period_value) or on_break.replace("_", " ").capitalize()
+
+    return LiveGame(
+        game_id=str(raw["id"]),
+        state=state,
+        status=status,
+        period=str(clock.get("period") or ""),
+        period_value=period_value,
+        clock=str(clock.get("time") or ""),
+        # "RESUME" is the last thing done to the clock; a stopped clock is
+        # expected to say something like PAUSE or STOP. Only while play is on.
+        clock_running=state == LIVE_ON and str(clock.get("status") or "").upper() == "RESUME",
+        clock_updated=_instant(clock.get("lastUpdatedAt")),
+        break_name=break_name,
+        home_score=home_score,
+        away_score=away_score,
+        periods=periods,
+        last_event=last_event,
+        updated=_instant(raw.get("updatedAt")),
+        raw_break=on_break,
+        raw_clock_status=str(clock.get("status") or ""),
+    )
+
+
+def live_window_game(
+    games: tuple[Game, ...], now: datetime, length: timedelta
+) -> Game | None:
+    """The game to follow live right now, if any.
+
+    From 15 minutes before tip-off until 45 minutes after it should have
+    ended. A game already marked played still counts inside that window, so
+    the final score stays on show for a while.
+    """
+    for game in games:
+        if game.start is None or game.called_off:
+            continue
+        if game.start - _LIVE_BEFORE <= now <= game.start + length + _LIVE_AFTER:
+            return game
+    return None

@@ -11,6 +11,7 @@ from homeassistant.helpers.event import async_track_time_change
 
 from .const import DOMAIN
 from .coordinator import MyHoopsCoordinator
+from .live import LiveCoordinator
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.CALENDAR, Platform.SENSOR]
 
@@ -27,6 +28,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: MyHoopsConfigEntry) -> b
     coordinator = MyHoopsCoordinator(hass, entry, async_get_clientsession(hass))
     # Raises "not ready" (retried later) when PlayHQ cannot be reached.
     await coordinator.async_config_entry_first_refresh()
+    # Live scores during a game. A first look now; a live-service problem
+    # never stops the integration from loading (async_refresh does not raise).
+    coordinator.live = LiveCoordinator(hass, coordinator)
+    await coordinator.live.async_refresh()
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # "Next game" and "game today" depend on the clock, not on new data.

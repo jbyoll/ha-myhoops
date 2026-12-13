@@ -39,6 +39,22 @@ When you follow a player you also get their own numbers:
 
 Not available, because PlayHQ does not hold it: training sessions.
 
+## Live scores
+
+While a game is on, the live score is read from the same live service the
+MyHoops app uses, every 20 seconds. This only happens from 15 minutes before
+tip-off until 45 minutes after the game should have ended; the rest of the
+time no live calls are made. The score only moves if the scorer at the court
+is entering it in PlayHQ as the game goes.
+
+| Entity | What it shows |
+|---|---|
+| `sensor.<team>_live_game` | `no_game`, `not_started`, `live`, `break`, `final` or `called_off`. Attributes: both team names, home or away, both scores, our and their score, period (e.g. "2nd Half"), game clock as last reported, whether it was running, break name ("Half time"), and a list of per-period scores for a scoreboard card. |
+| `sensor.<team>_live_score_us` / `_live_score_them` | Our and their score during the game (unknown when there is no game). |
+
+When the live service says the game is over, the fixture is read again at once
+so "last result" and the ladder catch up straight away.
+
 ## Scouting the next opponent
 
 PlayHQ's public scoresheets list every player on both sides by shirt number,

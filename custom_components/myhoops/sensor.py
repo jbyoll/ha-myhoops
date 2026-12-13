@@ -1,4 +1,4 @@
-"""Team sensors: next game, last result, ladder position and season record."""
+"""Team sensors: next game, last result, ladder position, season record and live score."""
 
 from __future__ import annotations
 
@@ -16,12 +16,25 @@ from homeassistant.components.sensor import (
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from . import MyHoopsConfigEntry
 from .coordinator import MyHoopsCoordinator
-from .entity import MyHoopsEntity
-from .model import Game, Stats, TeamData, last_result, next_game, season_record
+from .entity import MyHoopsEntity, team_device
+from .live import LiveCoordinator
+from .model import (
+    LIVE_NO_GAME,
+    LIVE_NOT_STARTED,
+    LIVE_STATES,
+    Game,
+    LiveGame,
+    Stats,
+    TeamData,
+    last_result,
+    next_game,
+    season_record,
+)
 
 
 def _scouted(coord: MyHoopsCoordinator, data: TeamData, now: datetime) -> int | None:
@@ -340,6 +353,9 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     descriptions = SENSORS + (PLAYER_SENSORS if coordinator.profile_id else ())
     async_add_entities(MyHoopsSensor(coordinator, description) for description in descriptions)
+    async_add_entities(
+        MyHoopsLiveSensor(coordinator.live, description) for description in LIVE_SENSORS
+    )
 
 
 class MyHoopsSensor(MyHoopsEntity, SensorEntity):
@@ -368,3 +384,127 @@ class MyHoopsSensor(MyHoopsEntity, SensorEntity):
         return self.entity_description.attrs(
             self.coordinator, self.team_data, dt_util.now()
         )
+
+
+# ---- Live score ------------------------------------------------------------------
+
+
+def _live_state(live: LiveGame | None, game: Game | None) -> str:
+    """no_game, not_started, live, break, final or called_off."""
+    if game is None:
+        return LIVE_NO_GAME
+    return live.state if live else LIVE_NOT_STARTED
+
+
+def _ours(live: LiveGame | None, game: Game | None) -> int | None:
+    if live is None or game is None:
+        return None
+    return live.home_score if game.is_home else live.away_score
+
+
+def _theirs(live: LiveGame | None, game: Game | None) -> int | None:
+    if live is None or game is None:
+        return None
+    return live.away_score if game.is_home else live.home_score
+
+
+def _live_attrs(live: LiveGame | None, game: Game | None) -> dict[str, Any]:
+    """Everything a scoreboard card needs, from the fixture and the live service."""
+    if game is None:
+        return {}
+    attrs: dict[str, Any] = {
+        "game_id": game.id,
+        "opponent": game.opponent,
+        "home_or_away": "home" if game.is_home else "away",
+        "home_team": game.home,
+        "away_team": game.away,
+        "round": game.round,
+        "start": game.start.isoformat() if game.start else None,
+        "venue": game.venue,
+        "court": game.court,
+    }
+    if live is None:
+        return attrs
+    attrs.update(
+        home_score=live.home_score,
+        away_score=live.away_score,
+        our_score=_ours(live, game),
+        their_score=_theirs(live, game),
+        period=live.period,
+        clock=live.clock,
+        clock_running=live.clock_running,
+        clock_updated=live.clock_updated.isoformat() if live.clock_updated else None,
+        break_name=live.break_name,
+        periods=[
+            {"period": p.label, "home": p.home, "away": p.away} for p in live.periods
+        ],
+        last_event=live.last_event.isoformat() if live.last_event else None,
+        playhq_status=live.status,
+        playhq_break=live.raw_break,
+        playhq_clock_status=live.raw_clock_status,
+    )
+    return attrs
+
+
+@dataclass(frozen=True, kw_only=True)
+class MyHoopsLiveDescription(SensorEntityDescription):
+    """A live sensor: its value and attributes from (live state, fixture game)."""
+
+    value: Callable[[LiveGame | None, Game | None], Any]
+    attrs: Callable[[LiveGame | None, Game | None], dict[str, Any]] = (
+        lambda live, game: {}
+    )
+
+
+LIVE_SENSORS: tuple[MyHoopsLiveDescription, ...] = (
+    MyHoopsLiveDescription(
+        key="live_game",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(LIVE_STATES),
+        value=_live_state,
+        attrs=_live_attrs,
+    ),
+    MyHoopsLiveDescription(
+        key="live_our_score",
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement="points",
+        value=_ours,
+    ),
+    MyHoopsLiveDescription(
+        key="live_their_score",
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement="points",
+        value=_theirs,
+    ),
+)
+
+
+class MyHoopsLiveSensor(CoordinatorEntity[LiveCoordinator], SensorEntity):
+    """The current game's live state or score, updated every 20 s during a game."""
+
+    _attr_has_entity_name = True
+    entity_description: MyHoopsLiveDescription
+    # Per-period scores are for the card; history only needs the state.
+    _unrecorded_attributes = frozenset({"periods"})
+
+    def __init__(
+        self, coordinator: LiveCoordinator, description: MyHoopsLiveDescription
+    ) -> None:
+        super().__init__(coordinator)
+        self.entity_description = description
+        self._attr_unique_id = f"{coordinator.fixture.entry.entry_id}_{description.key}"
+        self._attr_translation_key = description.key
+        self._attr_device_info = team_device(coordinator.fixture)
+
+    @property
+    def available(self) -> bool:
+        # "No game" is a real answer, so these are always available.
+        return True
+
+    @property
+    def native_value(self) -> Any:
+        return self.entity_description.value(self.coordinator.data, self.coordinator.game)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return self.entity_description.attrs(self.coordinator.data, self.coordinator.game)

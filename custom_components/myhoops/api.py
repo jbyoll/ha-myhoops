@@ -19,6 +19,10 @@ import aiohttp
 API_URL = "https://api.playhq.com/graphql"
 # Looking a club up by name.
 SEARCH_URL = "https://search.playhq.com/graphql"
+# Live scores while a game is on: the "game centre" service the MyHoops app
+# itself uses (seen in the app's own traffic, December 2026). It is public too,
+# but wants the state body's short code ("bv") instead of its long name.
+SPECTATOR_URL = "https://spectator.playhq.com/graphql"
 TIMEOUT = aiohttp.ClientTimeout(total=30)
 
 # The state bodies that run their competitions on PlayHQ (and so appear in
@@ -42,6 +46,14 @@ class MyHoopsConnectionError(MyHoopsError):
 
 class MyHoopsNotFound(MyHoopsError):
     """PlayHQ no longer knows the team (for example it was withdrawn)."""
+
+
+class MyHoopsRateLimited(MyHoopsConnectionError):
+    """PlayHQ refused us for asking too often (HTTP 403 or 429).
+
+    Seen in December 2026: after many quick questions every PlayHQ address
+    answered 403 for about an hour. Asking again only makes it last longer.
+    """
 
 
 # ---- The questions we ask PlayHQ ---------------------------------------------
@@ -205,12 +217,47 @@ query GradeLadder($gradeID: ID!, $teamID: ID) {
 """
 
 
+# The state body's short code (e.g. "bv" for Basketball Victoria), which the
+# live service wants in place of the long name.
+_TENANT_LABEL = """
+query TenantLabel {
+  tenantConfiguration { label }
+}
+"""
+
+# One game as it happens: status, break, game clock and the score so far, in
+# total and per period (quarter or half). A slimmed-down copy of what the
+# MyHoops app asks for on its game page.
+_LIVE_SCORES = "statistics { type { value } count }"
+_LIVE_GAME = (
+    """
+query LiveGame($id: ID!) {
+  game(id: $id) {
+    id
+    status
+    break
+    updatedAt
+    lastEventRecordedAt
+    clock { period periodValue time status lastUpdatedAt overtimeSequenceNo }
+    result {
+      currentPeriod { value }
+      home { SCORES periods(scope: BY_PERIOD) { period { value } SCORES } }
+      away { SCORES periods(scope: BY_PERIOD) { period { value } SCORES } }
+    }
+  }
+}
+"""
+).replace("SCORES", _LIVE_SCORES)
+
+
 class MyHoopsClient:
     """Reads public PlayHQ data for one state body (tenant)."""
 
     def __init__(self, session: aiohttp.ClientSession, tenant: str) -> None:
         self._session = session
         self._tenant = tenant
+        # Looked up once, the first time live scores are wanted.
+        self._label: str | None = None
         # PlayHQ answers "not found" unless the request names the tenant and
         # says it comes from the PlayHQ website (checked December 2026).
         self._headers = {
@@ -221,13 +268,22 @@ class MyHoopsClient:
         }
 
     async def _ask(
-        self, url: str, operation: str, query: str, variables: dict[str, Any]
+        self,
+        url: str,
+        operation: str,
+        query: str,
+        variables: dict[str, Any],
+        headers: dict[str, str] | None = None,
     ) -> dict[str, Any]:
-        """Send one question and return the "data" part of PlayHQ's answer."""
+        """Send one question and return the "data" part of PlayHQ's answer.
+
+        headers, if given, replace the usual ones (the live service wants
+        the tenant's short code rather than its name).
+        """
         body = {"operationName": operation, "query": query, "variables": variables}
         try:
             async with self._session.post(
-                url, json=body, headers=self._headers, timeout=TIMEOUT
+                url, json=body, headers=headers or self._headers, timeout=TIMEOUT
             ) as resp:
                 status = resp.status
                 try:
@@ -238,6 +294,8 @@ class MyHoopsClient:
         except (TimeoutError, aiohttp.ClientError) as err:
             raise MyHoopsConnectionError(f"{operation}: {type(err).__name__}") from err
 
+        if status in (403, 429):
+            raise MyHoopsRateLimited(f"{operation}: HTTP {status}")
         if not isinstance(reply, dict):
             raise MyHoopsConnectionError(f"{operation}: HTTP {status}, not a PlayHQ reply")
         # PlayHQ reports a refused question in "errors", with or without an
@@ -404,6 +462,46 @@ class MyHoopsClient:
         if not isinstance(rounds, list):
             raise MyHoopsError("PlayHQ sent an unexpected fixture")
         return team, rounds
+
+    async def tenant_label(self) -> str:
+        """The state body's short code, e.g. "bv"; asked once, then remembered."""
+        if self._label is None:
+            data = await self._ask(API_URL, "TenantLabel", _TENANT_LABEL, {})
+            label = (data.get("tenantConfiguration") or {}).get("label")
+            if not isinstance(label, str) or not label:
+                raise MyHoopsError("PlayHQ sent no short code for the state body")
+            self._label = label
+        return self._label
+
+    async def live_game(self, game_id: str) -> dict[str, Any]:
+        """One game's live status, clock and score, as PlayHQ sends them.
+
+        model.parse_live tidies this. A game the live service does not know
+        is returned as an empty dict. That is normal before tip-off: a game
+        only appears there once the scorer starts it on the electronic
+        scoresheet, and a game scored on paper never appears at all.
+        """
+        label = await self.tenant_label()
+        # Exactly the headers the MyHoops app sends to this service.
+        headers = {
+            **self._headers,
+            "tenant": label,
+            "x-phq-tenant": label,
+        }
+        try:
+            data = await self._ask(
+                SPECTATOR_URL, "LiveGame", _LIVE_GAME, {"id": game_id}, headers
+            )
+        except MyHoopsConnectionError:
+            raise
+        except MyHoopsError as err:
+            # Seen December 2026, before tip-off: "game could not be found
+            # or was not electronically scored".
+            if "could not be found" in str(err) or "not electronically scored" in str(err):
+                return {}
+            raise
+        game = data.get("game")
+        return game if isinstance(game, dict) else {}
 
     async def ladder(self, grade_id: str, team_id: str) -> dict[str, Any]:
         """Return the grade with its ladder(s), as PlayHQ sends it."""

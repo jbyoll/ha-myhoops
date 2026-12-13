@@ -46,6 +46,15 @@
       },
       "last_game_fouls": {
         "default": "mdi:whistle"
+      },
+      "live_game": {
+        "default": "mdi:scoreboard-outline"
+      },
+      "live_our_score": {
+        "default": "mdi:basketball"
+      },
+      "live_their_score": {
+        "default": "mdi:account-group-outline"
       }
     }
   }
