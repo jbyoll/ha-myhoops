@@ -37,6 +37,25 @@ _spec.loader.exec_module(api)
 
 TEAM_FIXTURE, GAME_SHEET = api._TEAM_FIXTURE, api._GAME_SHEET
 
+# The public website's game-centre question: score, status and per-period
+# (quarter/half) scores with each period's open/closed state. Captured too in
+# case these fill in while the game is played.
+GAME_VIEW = """
+query gameView($gameId: ID!) {
+  discoverGame(gameID: $gameId) {
+    id
+    status { name value }
+    result {
+      home { score statistics { count type { value } }
+             periods { period { label value } type closureStatus statistics { count type { value } } } }
+      away { score statistics { count type { value } }
+             periods { period { label value } type closureStatus statistics { count type { value } } } }
+    }
+    round { grade { hasPeriodScores periods { shortName value } } }
+  }
+}
+"""
+
 URL = "https://api.playhq.com/graphql"
 POLL_SECONDS = 60
 
@@ -88,12 +107,17 @@ def main() -> None:
         if game:
             sheet = ask(tenant, "DiscoverGame", GAME_SHEET, {"gameID": game["id"]})
             json.dump(sheet, open(os.path.join(out, f"{stamp}-game.json"), "w", encoding="utf-8"), indent=1)
+            view = ask(tenant, "gameView", GAME_VIEW, {"gameId": game["id"]})
+            json.dump(view, open(os.path.join(out, f"{stamp}-view.json"), "w", encoding="utf-8"), indent=1)
+            vg = ((view.get("data") or {}).get("discoverGame") or {})
+            periods = sum(len(((vg.get("result") or {}).get(s) or {}).get("periods") or []) for s in ("home", "away"))
             res = game.get("result") or {}
             score = lambda side: ((res.get(side) or {}).get("score"))  # noqa: E731
             rows = sum(len((((sheet.get("data") or {}).get("discoverGame") or {}).get("statistics") or {}).get(s, {}).get("players") or [])
                        for s in ("home", "away")) if isinstance(sheet.get("data"), dict) else 0
             line = (f"{stamp} game {game['id']} status={(game.get('status') or {}).get('value')} "
-                    f"home={score('home')} away={score('away')} scoresheet_rows={rows}")
+                    f"home={score('home')} away={score('away')} scoresheet_rows={rows} "
+                    f"view_status={(vg.get('status') or {}).get('value')} periods={periods}")
         print(line, flush=True)
         log.write(line + "\n"); log.flush()
         time.sleep(POLL_SECONDS)
