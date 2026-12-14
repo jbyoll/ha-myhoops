@@ -14,6 +14,8 @@ import model
 import sample
 
 MELBOURNE = ZoneInfo("Australia/Melbourne")
+# The coordinator loads each zone off the event loop and passes them in.
+ZONES = {"Australia/Melbourne": MELBOURNE}
 LENGTH = timedelta(minutes=50)
 
 
@@ -24,7 +26,7 @@ def at(text):
 
 def fixture(rounds=None):
     """(games, byes) for the sample season, or for the rounds given."""
-    return model.parse_fixture(rounds or sample.ROUNDS, sample.US, UTC)
+    return model.parse_fixture(rounds or sample.ROUNDS, sample.US, UTC, ZONES)
 
 
 class ParseTeam(unittest.TestCase):
@@ -85,6 +87,21 @@ class ParseFixture(unittest.TestCase):
         rounds[2]["fixture"]["games"][0]["allocation"]["timezone"] = None
         games, _ = model.parse_fixture(rounds, sample.US, UTC)
         self.assertEqual(games[2].start, datetime(2026, 12, 12, 15, 30, tzinfo=UTC))
+
+    def test_zone_not_loaded_falls_back(self):
+        # A name the coordinator could not load is not in the mapping.
+        games, _ = model.parse_fixture(sample.ROUNDS, sample.US, UTC, {})
+        self.assertEqual(games[2].start, datetime(2026, 12, 12, 15, 30, tzinfo=UTC))
+
+    def test_zone_names_lists_each_zone_once(self):
+        self.assertEqual(model.zone_names(sample.ROUNDS), {"Australia/Melbourne"})
+
+    def test_zone_names_skips_missing_zones(self):
+        rounds = copy.deepcopy(sample.ROUNDS)
+        for round_ in rounds:
+            for game in (round_.get("fixture") or {}).get("games") or []:
+                (game.get("allocation") or {})["timezone"] = None
+        self.assertEqual(model.zone_names(rounds), set())
 
     def test_venue_court_and_address(self):
         games, _ = fixture()

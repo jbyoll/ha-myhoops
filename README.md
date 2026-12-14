@@ -93,8 +93,9 @@ team's PlayHQ page address).
 
 ## Install
 
-1. In HACS, add `https://github.com/jbyoll/ha-myhoops` as a custom repository
-   of type **Integration**, then download it.
+1. In HACS, search for **MyHoops** and download it. (If it is not listed yet,
+   add `https://github.com/jbyoll/ha-myhoops` as a custom repository of type
+   **Integration** first.)
 2. Restart Home Assistant.
 3. **Settings > Devices & services > Add integration > MyHoops.**
 4. Choose **Follow a player** or **Follow a team** (below).
@@ -165,7 +166,8 @@ automation:
   game scoresheets: about ten requests the first time, then one or two every
   six hours.
 - **How often it checks.** Every 30 minutes; every 5 minutes from an hour
-  before a game until the score is in. There are no live scores during a game.
+  before a game until the score is in. During a game the live score is read
+  every 20 seconds (see [Live scores](#live-scores)).
 - **Outages.** If PlayHQ is down, the entities keep showing the last fixture;
   check "Last update" to see how old it is. A problem reading the ladder never
   affects the fixture.

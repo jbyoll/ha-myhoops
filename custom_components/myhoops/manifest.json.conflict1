@@ -1,0 +1,14 @@
+{
+  "domain": "myhoops",
+  "name": "MyHoops",
+  "codeowners": [
+    "@jbyoll"
+  ],
+  "config_flow": true,
+  "documentation": "https://github.com/jbyoll/ha-myhoops",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/jbyoll/ha-myhoops/issues",
+  "requirements": [],
+  "version": "0.2.1"
+}

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, tzinfo
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -35,6 +35,7 @@ from .model import (
     last_result,
     next_game,
     parse_fixture,
+    zone_names,
     parse_game_stats,
     parse_ladder,
     parse_player_stats,
@@ -54,6 +55,20 @@ _PLAYER_CHECK = timedelta(hours=6)
 # a week, and each finished scoresheet is read only once (see _sheets).
 _SCOUT_EVERY = timedelta(hours=6)
 
+
+
+async def _async_zones(rounds: list[dict]) -> dict[str, tzinfo]:
+    """Load the time zones the games are played in, without blocking.
+
+    The first use of a zone reads its file from disk, so Home Assistant's
+    async helper does that in a worker thread. An unknown name is left out;
+    parse_fixture then uses Home Assistant's own zone for that game.
+    """
+    zones: dict[str, tzinfo] = {}
+    for name in zone_names(rounds):
+        if (zone := await dt_util.async_get_time_zone(name)) is not None:
+            zones[name] = zone
+    return zones
 
 class MyHoopsCoordinator(DataUpdateCoordinator[TeamData]):
     """Holds the latest TeamData for one team."""
@@ -164,7 +179,10 @@ class MyHoopsCoordinator(DataUpdateCoordinator[TeamData]):
         try:
             _, rounds = await self.client.team_fixture(game.opponent_id)
             theirs, _ = parse_fixture(
-                rounds, game.opponent_id, dt_util.get_default_time_zone()
+                rounds,
+                game.opponent_id,
+                dt_util.get_default_time_zone(),
+                await _async_zones(rounds),
             )
         except (MyHoopsError, KeyError, TypeError, ValueError) as err:
             _LOGGER.debug("Could not scout %s: %s", game.opponent, err)
@@ -202,7 +220,10 @@ class MyHoopsCoordinator(DataUpdateCoordinator[TeamData]):
             # Game times come with their own time zone; Home Assistant's is
             # only used if PlayHQ leaves it out.
             games, byes = parse_fixture(
-                rounds, team.id, dt_util.get_default_time_zone()
+                rounds,
+                team.id,
+                dt_util.get_default_time_zone(),
+                await _async_zones(rounds),
             )
         except (MyHoopsError, KeyError, TypeError, ValueError) as err:
             raise UpdateFailed(f"{type(err).__name__}: {err}") from err

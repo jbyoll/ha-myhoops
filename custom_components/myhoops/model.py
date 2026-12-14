@@ -8,9 +8,9 @@ on the time is given "now" by the caller, which keeps the tests repeatable.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime, time, timedelta, tzinfo
+from collections.abc import Mapping
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Any
-from zoneinfo import ZoneInfo
 
 # How our side went in a finished game.
 WON = "won"
@@ -278,12 +278,29 @@ def _time(text: Any) -> time | None:
         return None
 
 
-def _zone(name: Any, fallback: tzinfo) -> tzinfo:
-    """The venue's time zone, e.g. 'Australia/Melbourne', else the fallback."""
-    try:
-        return ZoneInfo(str(name)) if name else fallback
-    except (KeyError, ValueError, OSError):
-        return fallback
+def _zone(name: Any, fallback: tzinfo, zones: Mapping[str, tzinfo]) -> tzinfo:
+    """The venue's time zone, e.g. 'Australia/Melbourne', else the fallback.
+
+    Zones are looked up in `zones`, which the caller has already loaded:
+    building one here would read the zone file from disk, and this runs on
+    Home Assistant's event loop.
+    """
+    return zones.get(str(name), fallback) if name else fallback
+
+
+def zone_names(rounds: list[dict]) -> set[str]:
+    """Every time zone name PlayHQ gives for the games in these rounds.
+
+    The caller loads each one (off the event loop) and passes them to
+    parse_fixture.
+    """
+    names: set[str] = set()
+    for round_ in rounds:
+        for raw in (round_.get("fixture") or {}).get("games") or []:
+            name = (raw.get("allocation") or {}).get("timezone")
+            if name:
+                names.add(str(name))
+    return names
 
 
 def _outcome(ours: dict, theirs: dict) -> str | None:
@@ -469,7 +486,13 @@ def pick_team(
     return mine[0] if mine else None
 
 
-def _parse_game(raw: dict, round_: dict, team_id: str, fallback: tzinfo) -> Game:
+def _parse_game(
+    raw: dict,
+    round_: dict,
+    team_id: str,
+    fallback: tzinfo,
+    zones: Mapping[str, tzinfo],
+) -> Game:
     """One game from PlayHQ's reply, seen from team_id's side."""
     home, away = raw.get("home") or {}, raw.get("away") or {}
     # Finals placeholders have a name but no id, so they never match ours.
@@ -486,7 +509,7 @@ def _parse_game(raw: dict, round_: dict, team_id: str, fallback: tzinfo) -> Game
     clock = _time(allocation.get("time"))
     start = None
     if day and clock:
-        zone = _zone(allocation.get("timezone"), fallback)
+        zone = _zone(allocation.get("timezone"), fallback, zones)
         start = datetime.combine(day, clock, tzinfo=zone)
 
     result = raw.get("result") or {}
@@ -530,13 +553,19 @@ def _order(game: Game) -> tuple[date, time]:
 
 
 def parse_fixture(
-    rounds: list[dict], team_id: str, fallback_zone: tzinfo
+    rounds: list[dict],
+    team_id: str,
+    fallback_zone: tzinfo,
+    zones: Mapping[str, tzinfo] | None = None,
 ) -> tuple[tuple[Game, ...], tuple[Bye, ...]]:
     """Turn PlayHQ's rounds into (games in date order, byes).
 
     A round can hold several games (grading days) or none (a bye).
-    fallback_zone is used when PlayHQ gives no time zone for a game.
+    zones maps each time zone name in the rounds (see zone_names) to its
+    loaded zone. fallback_zone is used when PlayHQ gives no time zone for a
+    game, or one that is not in zones.
     """
+    zones = zones or {}
     games: list[Game] = []
     byes: list[Bye] = []
     for round_ in rounds:
@@ -545,7 +574,7 @@ def parse_fixture(
             # A team's fixture should only hold its own games; skip any other.
             sides = ((raw.get("home") or {}).get("id"), (raw.get("away") or {}).get("id"))
             if team_id in sides:
-                games.append(_parse_game(raw, round_, team_id, fallback_zone))
+                games.append(_parse_game(raw, round_, team_id, fallback_zone, zones))
         if any(team.get("id") == team_id for team in fixture.get("byes") or []):
             byes.append(Bye(_name(round_), _date(round_.get("provisionalDate"))))
     games.sort(key=_order)
@@ -1059,7 +1088,7 @@ def _instant(value: Any) -> datetime | None:
     text = str(value)
     try:
         if text.isdigit():
-            return datetime.fromtimestamp(int(text) / 1000, tz=ZoneInfo("UTC"))
+            return datetime.fromtimestamp(int(text) / 1000, tz=UTC)
         return datetime.fromisoformat(text.replace("Z", "+00:00"))
     except (ValueError, OverflowError, OSError):
         return None
