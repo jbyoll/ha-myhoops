@@ -234,6 +234,14 @@ def _live_side(total, periods):
 
 
 # A finished under-7 game, shaped exactly like a real reply (December 2026).
+def _live_player(number, name, profile, counts):
+    """One player line of a live reply: {statistic value: count}."""
+    return {
+        "playerNumber": number, "name": name, "profileID": profile,
+        "statistics": [{"count": n, "type": {"value": v}} for v, n in counts.items()],
+    }
+
+
 LIVE_FINAL = {
     "id": "g9", "status": "FINAL", "break": "END_OF_PERIOD",
     "updatedAt": "2026-12-08T10:28:21Z", "lastEventRecordedAt": "2026-12-08T06:14:51Z",
@@ -253,6 +261,20 @@ LIVE_SECOND_HALF = {
     "result": {"currentPeriod": {"value": "SECOND_HALF"},
                "home": _live_side(18, {"FIRST_HALF": 12, "SECOND_HALF": 6}),
                "away": _live_side(14, {"FIRST_HALF": 8, "SECOND_HALF": 6})},
+    # Player lines, shaped like the real reply (one unscored player has only
+    # zero rows; PlayHQ also sends rows for kinds that never happened).
+    "statistics": {
+        "home": {"players": [
+            _live_player("4", "Sam Example", "p-sam", {"TOTAL_SCORE": 10, "2_POINT_SCORE": 5,
+                                                       "TOTAL_FOULS": 1, "PERSONAL_FOUL": 1}),
+            _live_player("8", "Our Player", "p-ours", {"TOTAL_SCORE": 6, "2_POINT_SCORE": 3,
+                                                       "TOTAL_FOULS": 3, "PERSONAL_FOUL": 3}),
+            _live_player("11", "Kim Example", "p-kim", {"TOTAL_SCORE": 0, "TOTAL_FOULS": 0}),
+        ]},
+        "away": {"players": [
+            _live_player("23", "Alex Other", "p-x", {"TOTAL_SCORE": 14, "TOTAL_FOULS": 4}),
+        ]},
+    },
 }
 
 # A game not yet started: nothing scored, no clock, no events.

@@ -29,6 +29,7 @@ from .model import (
     LIVE_STATES,
     Game,
     LiveGame,
+    LivePlayer,
     Stats,
     TeamData,
     last_result,
@@ -353,8 +354,9 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     descriptions = SENSORS + (PLAYER_SENSORS if coordinator.profile_id else ())
     async_add_entities(MyHoopsSensor(coordinator, description) for description in descriptions)
+    live = LIVE_SENSORS + (LIVE_PLAYER_SENSORS if coordinator.profile_id else ())
     async_add_entities(
-        MyHoopsLiveSensor(coordinator.live, description) for description in LIVE_SENSORS
+        MyHoopsLiveSensor(coordinator.live, description) for description in live
     )
 
 
@@ -389,26 +391,60 @@ class MyHoopsSensor(MyHoopsEntity, SensorEntity):
 # ---- Live score ------------------------------------------------------------------
 
 
-def _live_state(live: LiveGame | None, game: Game | None) -> str:
+def _live_state(live: LiveGame | None, game: Game | None, profile: str | None) -> str:
     """no_game, not_started, live, break, final or called_off."""
     if game is None:
         return LIVE_NO_GAME
     return live.state if live else LIVE_NOT_STARTED
 
 
-def _ours(live: LiveGame | None, game: Game | None) -> int | None:
+def _ours(live: LiveGame | None, game: Game | None, profile: str | None = None) -> int | None:
     if live is None or game is None:
         return None
     return live.home_score if game.is_home else live.away_score
 
 
-def _theirs(live: LiveGame | None, game: Game | None) -> int | None:
+def _theirs(
+    live: LiveGame | None, game: Game | None, profile: str | None = None
+) -> int | None:
     if live is None or game is None:
         return None
     return live.away_score if game.is_home else live.home_score
 
 
-def _live_attrs(live: LiveGame | None, game: Game | None) -> dict[str, Any]:
+def _our_side(live: LiveGame, game: Game) -> tuple[LivePlayer, ...]:
+    """The followed team's players in the live reply."""
+    return live.home_players if game.is_home else live.away_players
+
+
+def _their_side(live: LiveGame, game: Game) -> tuple[LivePlayer, ...]:
+    """The opposing team's players in the live reply."""
+    return live.away_players if game.is_home else live.home_players
+
+
+def _mine(live: LiveGame | None, game: Game | None, profile: str | None) -> LivePlayer | None:
+    """The followed player's line in the live game, if they are on the sheet."""
+    if live is None or game is None or not profile:
+        return None
+    for player in _our_side(live, game) + _their_side(live, game):
+        if player.profile_id == profile:
+            return player
+    return None
+
+
+def _my_points(live: LiveGame | None, game: Game | None, profile: str | None) -> int | None:
+    player = _mine(live, game, profile)
+    return player.points if player else None
+
+
+def _my_fouls(live: LiveGame | None, game: Game | None, profile: str | None) -> int | None:
+    player = _mine(live, game, profile)
+    return player.fouls if player else None
+
+
+def _live_attrs(
+    live: LiveGame | None, game: Game | None, profile: str | None
+) -> dict[str, Any]:
     """Everything a scoreboard card needs, from the fixture and the live service."""
     if game is None:
         return {}
@@ -443,6 +479,26 @@ def _live_attrs(live: LiveGame | None, game: Game | None) -> dict[str, Any]:
         playhq_break=live.raw_break,
         playhq_clock_status=live.raw_clock_status,
     )
+    ours, theirs = _our_side(live, game), _their_side(live, game)
+    # Our players by name (it is our own team); theirs by shirt number only,
+    # which is all the scouting card uses. Top scorers first.
+    attrs["our_players"] = [
+        {"number": p.number, "name": p.name, "points": p.points, "fouls": p.fouls}
+        for p in sorted(ours, key=lambda p: -p.points)
+    ]
+    attrs["their_players"] = [
+        {"number": p.number, "points": p.points, "fouls": p.fouls}
+        for p in sorted(theirs, key=lambda p: -p.points)
+    ]
+    # Team fouls: None (not 0) when the scorer has not entered any players.
+    attrs["our_team_fouls"] = sum(p.fouls for p in ours) if ours else None
+    attrs["their_team_fouls"] = sum(p.fouls for p in theirs) if theirs else None
+    mine = _mine(live, game, profile)
+    attrs["player"] = (
+        {"number": mine.number, "points": mine.points, "fouls": mine.fouls}
+        if mine
+        else None
+    )
     return attrs
 
 
@@ -450,9 +506,10 @@ def _live_attrs(live: LiveGame | None, game: Game | None) -> dict[str, Any]:
 class MyHoopsLiveDescription(SensorEntityDescription):
     """A live sensor: its value and attributes from (live state, fixture game)."""
 
-    value: Callable[[LiveGame | None, Game | None], Any]
-    attrs: Callable[[LiveGame | None, Game | None], dict[str, Any]] = (
-        lambda live, game: {}
+    # Both get (live state, fixture game, followed player's profile id or None).
+    value: Callable[[LiveGame | None, Game | None, str | None], Any]
+    attrs: Callable[[LiveGame | None, Game | None, str | None], dict[str, Any]] = (
+        lambda live, game, profile: {}
     )
 
 
@@ -478,6 +535,22 @@ LIVE_SENSORS: tuple[MyHoopsLiveDescription, ...] = (
     ),
 )
 
+# Only for an entry that follows a player: their points and fouls so far.
+LIVE_PLAYER_SENSORS: tuple[MyHoopsLiveDescription, ...] = (
+    MyHoopsLiveDescription(
+        key="live_player_points",
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement="points",
+        value=_my_points,
+    ),
+    MyHoopsLiveDescription(
+        key="live_player_fouls",
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement="fouls",
+        value=_my_fouls,
+    ),
+)
+
 
 class MyHoopsLiveSensor(CoordinatorEntity[LiveCoordinator], SensorEntity):
     """The current game's live state or score, updated every 20 s during a game."""
@@ -485,7 +558,7 @@ class MyHoopsLiveSensor(CoordinatorEntity[LiveCoordinator], SensorEntity):
     _attr_has_entity_name = True
     entity_description: MyHoopsLiveDescription
     # Per-period scores are for the card; history only needs the state.
-    _unrecorded_attributes = frozenset({"periods"})
+    _unrecorded_attributes = frozenset({"periods", "our_players", "their_players"})
 
     def __init__(
         self, coordinator: LiveCoordinator, description: MyHoopsLiveDescription
@@ -503,8 +576,12 @@ class MyHoopsLiveSensor(CoordinatorEntity[LiveCoordinator], SensorEntity):
 
     @property
     def native_value(self) -> Any:
-        return self.entity_description.value(self.coordinator.data, self.coordinator.game)
+        return self.entity_description.value(
+            self.coordinator.data, self.coordinator.game, self.coordinator.fixture.profile_id
+        )
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        return self.entity_description.attrs(self.coordinator.data, self.coordinator.game)
+        return self.entity_description.attrs(
+            self.coordinator.data, self.coordinator.game, self.coordinator.fixture.profile_id
+        )

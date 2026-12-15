@@ -101,6 +101,23 @@ class ParseLive(unittest.TestCase):
         live = model.parse_live(raw)
         self.assertEqual(live.periods, (model.LivePeriod("OVERTIME_1", "Overtime 1", 2, None),))
 
+    def test_players_points_and_fouls(self):
+        live = model.parse_live(sample.LIVE_SECOND_HALF)
+        self.assertEqual(
+            live.home_players[1],
+            model.LivePlayer(number="8", name="Our Player", profile_id="p-ours",
+                             points=6, fouls=3),
+        )
+        self.assertEqual([p.points for p in live.home_players], [10, 6, 0])
+        self.assertEqual(live.away_players[0].fouls, 4)
+
+    def test_no_player_lines_is_empty_not_an_error(self):
+        # A paper-scored or just-started game, and the old reply without them.
+        self.assertEqual(model.parse_live(sample.LIVE_FINAL).home_players, ())
+        raw = dict(sample.LIVE_SECOND_HALF, statistics={"home": None, "away": {"players": None}})
+        live = model.parse_live(raw)
+        self.assertEqual((live.home_players, live.away_players), ((), ()))
+
 
 class LiveWindow(unittest.TestCase):
     def test_watches_from_15_minutes_before_tip_off(self):

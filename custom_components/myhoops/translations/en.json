@@ -199,6 +199,12 @@
       },
       "live_their_score": {
         "name": "Live score (them)"
+      },
+      "live_player_points": {
+        "name": "Live points (player)"
+      },
+      "live_player_fouls": {
+        "name": "Live fouls (player)"
       }
     }
   }

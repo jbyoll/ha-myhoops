@@ -1051,6 +1051,17 @@ class LivePeriod:
 
 
 @dataclass(frozen=True)
+class LivePlayer:
+    """One player's numbers so far in a game being played."""
+
+    number: str                   # shirt number, e.g. "8"
+    name: str                     # as PlayHQ shows it in the app
+    profile_id: str               # PlayHQ profile id, to find the followed player
+    points: int
+    fouls: int
+
+
+@dataclass(frozen=True)
 class LiveGame:
     """One game as it stands right now."""
 
@@ -1071,6 +1082,10 @@ class LiveGame:
     # PlayHQ's own words, kept so real in-game values can be checked later.
     raw_break: str = ""
     raw_clock_status: str = ""
+    # Each player's points and fouls so far, in PlayHQ's order (empty for a
+    # game scored on paper, or before the scorer has entered the players).
+    home_players: tuple[LivePlayer, ...] = ()
+    away_players: tuple[LivePlayer, ...] = ()
 
 
 def _total(rows: Any) -> int | None:
@@ -1097,6 +1112,29 @@ def _instant(value: Any) -> datetime | None:
 def _short_period(value: str) -> str:
     """FIRST_HALF -> H1; anything unknown -> 'Overtime 1' style title case."""
     return _PERIOD_SHORT.get(value) or value.replace("_", " ").title()
+
+
+def _live_players(side: Any) -> tuple[LivePlayer, ...]:
+    """One side's player lines from the live reply's statistics block.
+
+    Each line is {playerNumber, name, profileID, statistics: [{count, type:
+    {value}}]}, the same statistic names as a finished scoresheet.
+    """
+    players = []
+    for line in (side or {}).get("players") or ():
+        if not isinstance(line, dict):
+            continue
+        totals = _line_stats(line)
+        players.append(
+            LivePlayer(
+                number=str(line.get("playerNumber") or ""),
+                name=str(line.get("name") or "").strip(),
+                profile_id=str(line.get("profileID") or ""),
+                points=totals.points,
+                fouls=totals.fouls,
+            )
+        )
+    return tuple(players)
 
 
 def parse_live(raw: dict[str, Any]) -> LiveGame | None:
@@ -1166,6 +1204,8 @@ def parse_live(raw: dict[str, Any]) -> LiveGame | None:
         updated=_instant(raw.get("updatedAt")),
         raw_break=on_break,
         raw_clock_status=str(clock.get("status") or ""),
+        home_players=_live_players((raw.get("statistics") or {}).get("home")),
+        away_players=_live_players((raw.get("statistics") or {}).get("away")),
     )
 
 

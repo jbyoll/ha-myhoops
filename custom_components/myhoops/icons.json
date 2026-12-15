@@ -55,6 +55,12 @@
       },
       "live_their_score": {
         "default": "mdi:account-group-outline"
+      },
+      "live_player_points": {
+        "default": "mdi:basketball"
+      },
+      "live_player_fouls": {
+        "default": "mdi:whistle"
       }
     }
   }

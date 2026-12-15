@@ -229,6 +229,8 @@ query TenantLabel {
 # total and per period (quarter or half). A slimmed-down copy of what the
 # MyHoops app asks for on its game page.
 _LIVE_SCORES = "statistics { type { value } count }"
+# Each player's points and fouls so far, as the app's game page shows them.
+_LIVE_PLAYERS = "players { playerNumber name profileID statistics { count type { value } } }"
 _LIVE_GAME = (
     """
 query LiveGame($id: ID!) {
@@ -244,10 +246,11 @@ query LiveGame($id: ID!) {
       home { SCORES periods(scope: BY_PERIOD) { period { value } SCORES } }
       away { SCORES periods(scope: BY_PERIOD) { period { value } SCORES } }
     }
+    statistics { home { PLAYERS } away { PLAYERS } }
   }
 }
 """
-).replace("SCORES", _LIVE_SCORES)
+).replace("SCORES", _LIVE_SCORES).replace("PLAYERS", _LIVE_PLAYERS)
 
 
 class MyHoopsClient:

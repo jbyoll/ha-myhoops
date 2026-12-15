@@ -49,8 +49,9 @@ is entering it in PlayHQ as the game goes.
 
 | Entity | What it shows |
 |---|---|
-| `sensor.<team>_live_game` | `no_game`, `not_started`, `live`, `break`, `final` or `called_off`. Attributes: both team names, home or away, both scores, our and their score, period (e.g. "2nd Half"), game clock as last reported, whether it was running, break name ("Half time"), and a list of per-period scores for a scoreboard card. |
+| `sensor.<team>_live_game` | `no_game`, `not_started`, `live`, `break`, `final` or `called_off`. Attributes: both team names, home or away, both scores, our and their score, period (e.g. "2nd Half"), game clock as last reported, whether it was running, break name ("Half time"), a list of per-period scores for a scoreboard card, and each player's points and fouls so far (`our_players` with names, `their_players` by shirt number, top scorers first), both teams' foul totals, and the followed player's own line (`player`). |
 | `sensor.<team>_live_score_us` / `_live_score_them` | Our and their score during the game (unknown when there is no game). |
+| `sensor.<team>_live_points_player` / `_live_fouls_player` | Only when the entry follows a player: their points and fouls so far in the game (unknown when there is no game, or the scorer has not entered them). Handy for a "she scored!" notification. |
 
 When the live service says the game is over, the fixture is read again at once
 so "last result" and the ladder catch up straight away.
