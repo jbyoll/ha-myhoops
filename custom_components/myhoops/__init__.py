@@ -9,10 +9,12 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN
+from .cloudsync import CALENDAR, PASSWORD, USER, Events, ICloudSync, Target
+from .const import CONF_ICLOUD, DOMAIN
 from .coordinator import MyHoopsCoordinator
-from .feed import CalendarFeedView
+from .feed import AHEAD, ALARM_MINUTES, BACK, CalendarFeedView, feed_events
 from .live import LiveCoordinator
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.CALENDAR, Platform.SENSOR]
@@ -49,9 +51,44 @@ async def async_setup_entry(hass: HomeAssistant, entry: MyHoopsConfigEntry) -> b
     entry.async_on_unload(
         async_track_time_change(hass, coordinator.async_tick, second=0)
     )
+    # Write the games into the player's iCloud, now and after each refresh
+    # (only changed games are sent).
+    if account := entry.options.get(CONF_ICLOUD):
+        sync = ICloudSync(hass, entry, DOMAIN, [_icloud_target(entry, coordinator, account)])
+        entry.async_on_unload(sync.clear_issues)
+        entry.async_on_unload(coordinator.async_add_listener(sync.kick))
+        sync.kick()
     # Options changes, and choosing a new season's team, take effect via a reload.
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
+
+
+def _icloud_target(
+    entry: MyHoopsConfigEntry, coordinator: MyHoopsCoordinator, account: dict[str, str]
+) -> Target:
+    """The iCloud calendar set in Configure, filled like the calendar feed."""
+
+    def events() -> Events | None:
+        if coordinator.data is None:
+            return None
+        now = dt_util.utcnow()
+        return Events(
+            # The feed's events: basketball icon, map pin and directions.
+            feed_events(coordinator.data, coordinator.game_length),
+            now - BACK,
+            now + AHEAD,
+            f"{entry.entry_id}.{DOMAIN}",
+            alarm_minutes=ALARM_MINUTES,
+        )
+
+    return Target(
+        key="games",
+        name=entry.title,
+        user=account[USER],
+        password=account[PASSWORD],
+        calendar=account[CALENDAR],
+        events=events,
+    )
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: MyHoopsConfigEntry) -> bool:

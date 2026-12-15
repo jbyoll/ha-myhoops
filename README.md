@@ -132,6 +132,7 @@ record sensor becomes `COMPLETED`), open the integration, choose
 |---|---|---|
 | Length of a game | 50 minutes | PlayHQ gives a start time but no end time. This sets how long games last in the calendar. |
 | Calendar link for Apple, Outlook or Google | off | A private link to subscribe to. See below. |
+| Write the games into an iCloud calendar | off | For a player with no iPad or Mac. Asks for their Apple Account. See below. |
 
 ### Games in Apple, Outlook or Google Calendar
 
@@ -142,9 +143,10 @@ Configure). Subscribe to it:
 - **iPhone or iPad:** Settings > Apps > Calendar > Calendar Accounts > Add
   Account > Other > Add Subscribed Calendar, with **iCloud** as the account.
   On a Mac: File > New Calendar Subscription.
-- **A child's Apple Watch:** subscribe in the child's own iCloud calendar
-  (on their iPad, or on icloud.com signed in as them). iCloud fetches the feed
-  and sends it to the watch, which needs no iPhone or home Wi-Fi for this.
+- **A child's Apple Watch:** subscribe on a device signed in to the child's
+  own Apple Account (their iPad), with iCloud as the account. iCloud fetches
+  the feed and sends it to the watch. No such device? Use the iCloud option
+  below instead.
 - **Outlook:** Add calendar > Subscribe from web.
 - **Google Calendar (web):** Other calendars > + > From URL.
 
@@ -154,6 +156,28 @@ competition, grade and season, a directions link, and the score once played.
 Games carry a reminder 30 minutes before; on Apple devices it only sounds if
 **Remove Alerts** is turned off for the subscription (Settings > Apps >
 Calendar > Calendar Accounts > Subscribed Calendars).
+
+### Games straight into a player's iCloud (no iPad needed)
+
+Subscribing needs a device signed in to the player's Apple Account. If there
+is none (only an Apple Watch, or the iPad is broken), Home Assistant can write
+the games into their iCloud itself. iCloud then sends them to their iPhone and
+Apple Watch within minutes, and the 30-minute reminder always works.
+
+1. Sign in to the player's account at
+   [account.apple.com](https://account.apple.com), open **Sign-In and
+   Security > App-Specific Passwords** and make one called Home Assistant.
+   Child accounts can make them; it needs the account's two-factor sign-in.
+2. Under **Configure**, tick **Write the games into an iCloud calendar**, then
+   enter the Apple Account email, that password and a calendar name (default
+   **Basketball**). The login is checked before it is saved.
+
+An app-specific password opens the whole iCloud account, not just Calendar. It
+is kept in Home Assistant only, never logged, and can be revoked at
+account.apple.com at any time. Changing the Apple Account password revokes it
+too; Home Assistant then shows a Repairs warning until a new one is entered.
+Only events Home Assistant wrote are ever changed or removed, and only games
+that changed are sent again.
 
 PlayHQ can send its own calendar too (through ECAL). This one also shows byes,
 results in the title, games whose time is not out yet, and keeps following a
@@ -200,8 +224,9 @@ automation:
 
 - **Privacy.** No account is used. Home Assistant asks PlayHQ for one team's
   public fixture and ladder, and for a followed player's list of teams; no
-  other service is contacted. The calendar link, when turned on, lets anyone
-  who has it see the fixture.
+  other service is contacted, except Apple's iCloud when the iCloud option is
+  on. The calendar link, when turned on, lets anyone who has it see the
+  fixture.
 - **PlayHQ has no documented public API for this.** The integration makes the
   same calls as the public PlayHQ website, so a PlayHQ update can break it.
 - **Scouting** asks PlayHQ for the next opponent's fixture and each of their

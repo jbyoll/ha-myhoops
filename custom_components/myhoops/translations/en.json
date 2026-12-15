@@ -87,13 +87,28 @@
     "step": {
       "init": {
         "title": "MyHoops options",
+        "description": "{link}",
         "data": {
           "game_minutes": "Length of a game",
-          "calendar_feed": "Calendar link for Apple, Outlook or Google"
+          "calendar_feed": "Calendar link for Apple, Outlook or Google",
+          "icloud_sync": "Write the games into an iCloud calendar"
         },
         "data_description": {
           "game_minutes": "PlayHQ gives a start time but no end time. This sets how long games last in the calendar.",
-          "calendar_feed": "Makes a private web address for this calendar that calendar apps can subscribe to, including a child's Apple Watch through their iCloud calendar. The link is shown on the next page. Turning this off stops the link working."
+          "calendar_feed": "Makes a private web address for this calendar that calendar apps can subscribe to. The link is shown on the next page, and at the top of this one once it is on. Turning this off stops the link working.",
+          "icloud_sync": "For a player with no iPad or Mac to subscribe on: Home Assistant signs in to their Apple Account with an app-specific password and keeps a calendar there up to date. It reaches their iPhone and Apple Watch within minutes, with a reminder 30 minutes before each game. The account is asked for on the next page."
+        }
+      },
+      "icloud": {
+        "title": "iCloud calendar for {name}",
+        "description": "Home Assistant keeps a calendar of the games in this Apple Account's iCloud up to date.\n\nUse an **app-specific password**, not the normal one: sign in to the account at account.apple.com > Sign-In and Security > App-Specific Passwords, and make one called Home Assistant. It looks like xxxx-xxxx-xxxx-xxxx. It gives access to the whole iCloud account, so it is kept only in Home Assistant, and it can be revoked there at any time.{saved}",
+        "data": {
+          "icloud_user": "Apple Account email",
+          "icloud_password": "App-specific password",
+          "icloud_calendar": "Calendar name"
+        },
+        "data_description": {
+          "icloud_calendar": "Made in iCloud if it is not there yet. Only events Home Assistant made are ever changed or removed; anything typed in by hand stays."
         }
       },
       "feed": {
@@ -106,6 +121,18 @@
           "new_link": "Makes a new link and stops the old one working, e.g. if it was shared by mistake. You then subscribe again with the new link."
         }
       }
+    },
+    "error": {
+      "icloud_auth": "Apple refused that email and password. Check the email, and use an app-specific password (not the normal one).",
+      "icloud_connect": "Could not reach iCloud. Try again in a minute.",
+      "icloud_user_needed": "Enter the Apple Account email.",
+      "icloud_password_needed": "Enter an app-specific password."
+    }
+  },
+  "issues": {
+    "icloud_login": {
+      "title": "iCloud refused the login for {name}",
+      "description": "Home Assistant could not sign in to iCloud for {name}, so the **{calendar}** calendar there is not being updated. The app-specific password was probably revoked, or the Apple Account password was changed (which revokes them all).\n\nMake a new app-specific password at account.apple.com (Sign-In and Security > App-Specific Passwords) and enter it under **Settings > Devices & services > MyHoops > Configure**. This warning clears itself after the next good sync."
     }
   },
   "entity": {

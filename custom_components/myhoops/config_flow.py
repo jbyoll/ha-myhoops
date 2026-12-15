@@ -36,15 +36,22 @@ from .const import (
     CONF_COMPETITION_ID,
     CONF_FEED_TOKEN,
     CONF_GAME_MINUTES,
+    CONF_ICLOUD,
+    CONF_ICLOUD_CALENDAR,
+    CONF_ICLOUD_PASSWORD,
+    CONF_ICLOUD_SYNC,
+    CONF_ICLOUD_USER,
     CONF_NEW_LINK,
     CONF_PLAYER_NAME,
     CONF_PROFILE_ID,
     CONF_TEAM_ID,
     CONF_TEAM_NAME,
     CONF_TENANT,
+    DEFAULT_ICLOUD_CALENDAR,
     DEFAULT_OPTIONS,
     DOMAIN,
 )
+from .cloudsync import CALENDAR, PASSWORD, USER, async_check_login
 from .feed import base_url, feed_link, new_token
 from .model import PlayerTeam, current_teams, parse_player_teams
 
@@ -388,16 +395,18 @@ class MyHoopsOptionsFlow(OptionsFlow):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        """Game length, the calendar link and the iCloud calendar."""
         if user_input is not None:
             self._options = user_input
-            if not user_input[CONF_CALENDAR_FEED]:
-                # Off: the key is dropped, so an old link stops working.
-                return self.async_create_entry(data=user_input)
-            # On: keep the current key (the link stays the same), or make one.
-            user_input[CONF_FEED_TOKEN] = (
-                self.config_entry.options.get(CONF_FEED_TOKEN) or new_token()
-            )
-            return await self.async_step_feed()
+            if user_input[CONF_CALENDAR_FEED]:
+                # Keep the current key (the link stays the same), or make one.
+                # Off, the key is dropped, so an old link stops working.
+                user_input[CONF_FEED_TOKEN] = (
+                    self.config_entry.options.get(CONF_FEED_TOKEN) or new_token()
+                )
+            if user_input[CONF_ICLOUD_SYNC]:
+                return await self.async_step_icloud()
+            return await self._async_finish()
 
         current = {**DEFAULT_OPTIONS, **self.config_entry.options}
         schema = vol.Schema(
@@ -421,9 +430,86 @@ class MyHoopsOptionsFlow(OptionsFlow):
                 vol.Required(
                     CONF_CALENDAR_FEED, default=current[CONF_CALENDAR_FEED]
                 ): bool,
+                # Write the games straight into the player's iCloud
+                # (cloudsync.py). The Apple Account is asked for next.
+                vol.Required(
+                    CONF_ICLOUD_SYNC, default=current[CONF_ICLOUD_SYNC]
+                ): bool,
             }
         )
-        return self.async_show_form(step_id="init", data_schema=schema)
+        # The link is shown here too once the feed is on, so it is easy to
+        # find again.
+        token = self.config_entry.options.get(CONF_FEED_TOKEN)
+        return self.async_show_form(
+            step_id="init",
+            data_schema=schema,
+            description_placeholders={
+                "link": f"Calendar link: `{feed_link(self.hass, token)}`" if token else ""
+            },
+        )
+
+    async def _async_finish(self) -> ConfigFlowResult:
+        """After the iCloud page: show the link, or save."""
+        if self._options[CONF_CALENDAR_FEED]:
+            return await self.async_step_feed()
+        return self.async_create_entry(data=self._options)
+
+    async def async_step_icloud(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """The Apple Account, app-specific password and calendar name."""
+        saved = self.config_entry.options.get(CONF_ICLOUD) or {}
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            user = user_input.get(CONF_ICLOUD_USER, "").strip()
+            # A blank password keeps the saved one (it is never shown again).
+            # Apple shows them as xxxx-xxxx-xxxx-xxxx; spaces are dropped.
+            password = (
+                user_input.get(CONF_ICLOUD_PASSWORD, "").replace(" ", "")
+                or saved.get(PASSWORD, "")
+            )
+            calendar = user_input[CONF_ICLOUD_CALENDAR].strip() or DEFAULT_ICLOUD_CALENDAR
+            if not user:
+                errors[CONF_ICLOUD_USER] = "icloud_user_needed"
+            elif not password:
+                errors[CONF_ICLOUD_PASSWORD] = "icloud_password_needed"
+            elif err := await async_check_login(self.hass, user, password):
+                errors["base"] = err
+            if not errors:
+                self._options[CONF_ICLOUD] = {
+                    USER: user,
+                    PASSWORD: password,
+                    CALENDAR: calendar,
+                }
+                return await self._async_finish()
+
+        return self.async_show_form(
+            step_id="icloud",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_ICLOUD_USER,
+                        description={"suggested_value": saved.get(USER, "")},
+                    ): str,
+                    vol.Optional(CONF_ICLOUD_PASSWORD): selector.TextSelector(
+                        selector.TextSelectorConfig(
+                            type=selector.TextSelectorType.PASSWORD
+                        )
+                    ),
+                    vol.Required(
+                        CONF_ICLOUD_CALENDAR,
+                        default=saved.get(CALENDAR, DEFAULT_ICLOUD_CALENDAR),
+                    ): str,
+                }
+            ),
+            description_placeholders={
+                "name": self.config_entry.title,
+                "saved": " A password is saved: leave it empty to keep it."
+                if saved.get(PASSWORD)
+                else "",
+            },
+            errors=errors,
+        )
 
     async def async_step_feed(
         self, user_input: dict[str, Any] | None = None
