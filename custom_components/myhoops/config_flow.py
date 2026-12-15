@@ -29,11 +29,14 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import TENANTS, MyHoopsClient, MyHoopsError
 from .const import (
+    CONF_CALENDAR_FEED,
     CONF_CLUB_ID,
     CONF_CLUB_NAME,
     CONF_COMPETITION,
     CONF_COMPETITION_ID,
+    CONF_FEED_TOKEN,
     CONF_GAME_MINUTES,
+    CONF_NEW_LINK,
     CONF_PLAYER_NAME,
     CONF_PROFILE_ID,
     CONF_TEAM_ID,
@@ -42,6 +45,7 @@ from .const import (
     DEFAULT_OPTIONS,
     DOMAIN,
 )
+from .feed import base_url, feed_link, new_token
 from .model import PlayerTeam, current_teams, parse_player_teams
 
 # Field names used only inside the dialog.
@@ -376,13 +380,24 @@ class MyHoopsConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class MyHoopsOptionsFlow(OptionsFlow):
-    """Change how long a game is taken to last."""
+    """Change how long a game is taken to last, and the calendar link."""
+
+    def __init__(self) -> None:
+        self._options: dict[str, Any] = {}
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         if user_input is not None:
-            return self.async_create_entry(data=user_input)
+            self._options = user_input
+            if not user_input[CONF_CALENDAR_FEED]:
+                # Off: the key is dropped, so an old link stops working.
+                return self.async_create_entry(data=user_input)
+            # On: keep the current key (the link stays the same), or make one.
+            user_input[CONF_FEED_TOKEN] = (
+                self.config_entry.options.get(CONF_FEED_TOKEN) or new_token()
+            )
+            return await self.async_step_feed()
 
         current = {**DEFAULT_OPTIONS, **self.config_entry.options}
         schema = vol.Schema(
@@ -401,6 +416,36 @@ class MyHoopsOptionsFlow(OptionsFlow):
                     ),
                     vol.Coerce(int),
                 ),
+                # A private calendar link for Apple, Outlook or Google
+                # (feed.py). The link is shown on the next page.
+                vol.Required(
+                    CONF_CALENDAR_FEED, default=current[CONF_CALENDAR_FEED]
+                ): bool,
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)
+
+    async def async_step_feed(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show the calendar link; optionally replace it."""
+        if user_input is not None:
+            if not user_input.get(CONF_NEW_LINK):
+                return self.async_create_entry(data=self._options)
+            # New key: the link changes and the old one stops working.
+            self._options[CONF_FEED_TOKEN] = new_token()
+
+        _, from_anywhere = base_url(self.hass)
+        return self.async_show_form(
+            step_id="feed",
+            data_schema=vol.Schema({vol.Optional(CONF_NEW_LINK, default=False): bool}),
+            description_placeholders={
+                "link": feed_link(self.hass, self._options[CONF_FEED_TOKEN]),
+                "warning": ""
+                if from_anywhere
+                else "**This link only works on your home network.** Apple, "
+                "Outlook and Google fetch the feed from the internet, so turn on "
+                "Home Assistant Cloud remote access or set an external URL under "
+                "Settings > System > Network first.",
+            },
+        )

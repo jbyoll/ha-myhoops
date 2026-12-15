@@ -25,10 +25,15 @@ CONF_COMPETITION = "competition"        # its name, e.g. "Junior Domestic"
 # PlayHQ gives a start time but no end time, so the calendar needs to be told
 # how long a game takes.
 CONF_GAME_MINUTES = "game_minutes"
+CONF_CALENDAR_FEED = "calendar_feed"  # private .ics link (feed.py)
+CONF_FEED_TOKEN = "feed_token"        # its random key; not a form field
+CONF_NEW_LINK = "new_link"            # form-only tick box: replace the key
 
 DEFAULT_OPTIONS: dict[str, Any] = {
     # Junior domestic games are usually fixtured in 45 to 50 minute slots.
     CONF_GAME_MINUTES: 50,
+    # Off until turned on: the link shows where a child plays each week.
+    CONF_CALENDAR_FEED: False,
 }
 
 # Where the setup dialog sends people to look at the public fixture.

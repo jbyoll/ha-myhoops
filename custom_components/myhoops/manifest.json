@@ -5,10 +5,13 @@
     "@jbyoll"
   ],
   "config_flow": true,
+  "dependencies": [
+    "http"
+  ],
   "documentation": "https://github.com/jbyoll/ha-myhoops",
   "integration_type": "service",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/jbyoll/ha-myhoops/issues",
   "requirements": [],
-  "version": "0.4.1"
+  "version": "0.5.0"
 }

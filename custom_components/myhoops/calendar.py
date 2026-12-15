@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+from typing import TYPE_CHECKING
 
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from . import MyHoopsConfigEntry
 from .coordinator import MyHoopsCoordinator
 from .entity import MyHoopsEntity
-from .model import Bye, Game, next_game
+from .model import Bye, Game, TeamData, next_game
+
+if TYPE_CHECKING:
+    # Type only: feed.py imports this module while the package is loading.
+    from . import MyHoopsConfigEntry
 
 
 async def async_setup_entry(
@@ -82,6 +86,35 @@ def _bye_event(bye: Bye) -> CalendarEvent | None:
     return _all_day(bye.day, f"Bye ({bye.round})", "No game this round.", f"bye-{bye.round}")
 
 
+def team_events(
+    team: TeamData, length: timedelta, start_date: datetime, end_date: datetime
+) -> list[CalendarEvent]:
+    """Games and byes between two moments.
+
+    Used by the calendar entity and by the calendar feed (feed.py), so both
+    always show the same events.
+    """
+    # All-day entries are compared by local date.
+    first = dt_util.as_local(start_date).date()
+    last = dt_util.as_local(end_date).date()
+    events: list[CalendarEvent] = []
+    for game in team.games:
+        event = _game_event(game, length)
+        if event is None:
+            continue
+        if game.start is not None:
+            # Keep only games that overlap the requested window.
+            if event.end > start_date and event.start < end_date:
+                events.append(event)
+        elif first <= event.start <= last:
+            events.append(event)
+    for bye in team.byes:
+        event = _bye_event(bye)
+        if event is not None and first <= event.start <= last:
+            events.append(event)
+    return events
+
+
 class MyHoopsCalendar(MyHoopsEntity, CalendarEntity):
     """The team's games as a Home Assistant calendar."""
 
@@ -103,23 +136,6 @@ class MyHoopsCalendar(MyHoopsEntity, CalendarEntity):
         self, hass: HomeAssistant, start_date: datetime, end_date: datetime
     ) -> list[CalendarEvent]:
         """Everything between two moments, for the calendar page and cards."""
-        length = self.coordinator.game_length
-        # All-day entries are compared by local date.
-        first = dt_util.as_local(start_date).date()
-        last = dt_util.as_local(end_date).date()
-        events: list[CalendarEvent] = []
-        for game in self.team_data.games:
-            event = _game_event(game, length)
-            if event is None:
-                continue
-            if game.start is not None:
-                # Keep only games that overlap the requested window.
-                if event.end > start_date and event.start < end_date:
-                    events.append(event)
-            elif first <= event.start <= last:
-                events.append(event)
-        for bye in self.team_data.byes:
-            event = _bye_event(bye)
-            if event is not None and first <= event.start <= last:
-                events.append(event)
-        return events
+        return team_events(
+            self.team_data, self.coordinator.game_length, start_date, end_date
+        )

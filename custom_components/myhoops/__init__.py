@@ -8,9 +8,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_change
+from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN
 from .coordinator import MyHoopsCoordinator
+from .feed import CalendarFeedView
 from .live import LiveCoordinator
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.CALENDAR, Platform.SENSOR]
@@ -19,6 +21,15 @@ PLATFORMS = [Platform.BINARY_SENSOR, Platform.CALENDAR, Platform.SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 type MyHoopsConfigEntry = ConfigEntry[MyHoopsCoordinator]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the calendar feed address once, for every entry.
+
+    It answers "not found" for any entry whose feed is off (see feed.py).
+    """
+    hass.http.register_view(CalendarFeedView(hass))
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: MyHoopsConfigEntry) -> bool:

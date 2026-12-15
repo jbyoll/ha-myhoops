@@ -131,6 +131,39 @@ record sensor becomes `COMPLETED`), open the integration, choose
 | Option | Default | Notes |
 |---|---|---|
 | Length of a game | 50 minutes | PlayHQ gives a start time but no end time. This sets how long games last in the calendar. |
+| Calendar link for Apple, Outlook or Google | off | A private link to subscribe to. See below. |
+
+### Games in Apple, Outlook or Google Calendar
+
+Turn on **Calendar link for Apple, Outlook or Google** under Configure. The
+next page shows a private link (it is shown again each time you open
+Configure). Subscribe to it:
+
+- **iPhone or iPad:** Settings > Apps > Calendar > Calendar Accounts > Add
+  Account > Other > Add Subscribed Calendar, with **iCloud** as the account.
+  On a Mac: File > New Calendar Subscription.
+- **A child's Apple Watch:** subscribe in the child's own iCloud calendar
+  (on their iPad, or on icloud.com signed in as them). iCloud fetches the feed
+  and sends it to the watch, which needs no iPhone or home Wi-Fi for this.
+- **Outlook:** Add calendar > Subscribe from web.
+- **Google Calendar (web):** Other calendars > + > From URL.
+
+The feed holds the same games and byes as the Home Assistant calendar, with
+venue, court and address, and scores once played.
+
+Things to know:
+
+- **Home Assistant must be reachable from the internet.** Apple, Outlook and
+  Google fetch the link from their own servers, so it needs Home Assistant
+  Cloud remote access or an external URL (Settings > System > Network).
+  Without one, the link only works on your home network, and Configure says so.
+- **The link is the password.** Calendar apps cannot sign in, so anyone with
+  the link can see where and when the games are. If it leaks, tick **Replace
+  the link** in Configure; the old link stops working. Turning the option off
+  stops it too.
+- **Updates are not instant.** Apple re-reads the feed about every hour;
+  Outlook and Google take several hours, sometimes a day. For a time change
+  on game day, Home Assistant's own calendar and sensors are quicker.
 
 ## Example: game-day reminder
 
@@ -159,7 +192,8 @@ automation:
 
 - **Privacy.** No account is used. Home Assistant asks PlayHQ for one team's
   public fixture and ladder, and for a followed player's list of teams; no
-  other service is contacted.
+  other service is contacted. The calendar link, when turned on, lets anyone
+  who has it see the fixture.
 - **PlayHQ has no documented public API for this.** The integration makes the
   same calls as the public PlayHQ website, so a PlayHQ update can break it.
 - **Scouting** asks PlayHQ for the next opponent's fixture and each of their
@@ -179,7 +213,7 @@ automation:
 
 ## Development
 
-`api.py` and `model.py` do not import Home Assistant, so the tests need only
+`api.py`, `model.py` and `ics.py` do not import Home Assistant, so the tests need only
 Python and aiohttp:
 
 ```
