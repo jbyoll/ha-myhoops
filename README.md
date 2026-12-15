@@ -148,8 +148,16 @@ Configure). Subscribe to it:
 - **Outlook:** Add calendar > Subscribe from web.
 - **Google Calendar (web):** Other calendars > + > From URL.
 
-The feed holds the same games and byes as the Home Assistant calendar, with
-venue, court and address, and scores once played.
+The feed holds the same games and byes as the Home Assistant calendar. Each
+game starts with a 🏀, has the venue, court and address with a map pin, the
+competition, grade and season, a directions link, and the score once played.
+Games carry a reminder 30 minutes before; on Apple devices it only sounds if
+**Remove Alerts** is turned off for the subscription (Settings > Apps >
+Calendar > Calendar Accounts > Subscribed Calendars).
+
+PlayHQ can send its own calendar too (through ECAL). This one also shows byes,
+results in the title, games whose time is not out yet, and keeps following a
+player into their next season's team.
 
 Things to know:
 

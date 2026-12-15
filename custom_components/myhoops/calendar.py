@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING
+from urllib.parse import quote_plus
 
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
 from homeassistant.core import HomeAssistant
@@ -12,7 +13,7 @@ from homeassistant.util import dt as dt_util
 
 from .coordinator import MyHoopsCoordinator
 from .entity import MyHoopsEntity
-from .model import Bye, Game, TeamData, next_game
+from .model import Bye, Game, Team, TeamData, next_game
 
 if TYPE_CHECKING:
     # Type only: feed.py imports this module while the package is loading.
@@ -45,7 +46,23 @@ def _all_day(
     )
 
 
-def _game_event(game: Game, length: timedelta) -> CalendarEvent | None:
+def directions_url(game: Game) -> str | None:
+    """A Google Maps directions link to the venue (opens on any phone)."""
+    if game.latitude is not None and game.longitude is not None:
+        return (
+            "https://www.google.com/maps/dir/?api=1&destination="
+            f"{game.latitude},{game.longitude}"
+        )
+    if game.address:
+        return "https://www.google.com/maps/dir/?api=1&destination=" + quote_plus(
+            game.address
+        )
+    return None
+
+
+def _game_event(
+    game: Game, length: timedelta, team: Team | None = None
+) -> CalendarEvent | None:
     """One game as a calendar event; None if PlayHQ gives it no date at all."""
     # "Home v Away", with the status in front when it is off and the score
     # behind once it is played: "(Postponed) A v B", "A v B (Won 41-26)".
@@ -54,8 +71,19 @@ def _game_event(game: Game, length: timedelta) -> CalendarEvent | None:
         summary = f"({game.status_name or 'Called off'}) {summary}"
     elif game.result_text:
         summary = f"{summary} ({game.result_text})"
+    # Like PlayHQ's own calendar: the competition first, e.g.
+    # "Junior Domestic, Tuesday U07 Miniball Pool 3, Summer 2026/27", then
+    # "Round 9 · Home game · Court 1", then a directions link.
+    lines = []
+    if team is not None:
+        lines.append(
+            ", ".join(p for p in (team.competition, team.grade, team.season) if p)
+        )
     notes = [game.round, "Home game" if game.is_home else "Away game", game.court]
-    description = "\n".join(note for note in notes if note)
+    lines.append(" · ".join(note for note in notes if note))
+    if url := directions_url(game):
+        lines.append(f"Directions: {url}")
+    description = "\n".join(line for line in lines if line)
     uid = f"game-{game.id}"
 
     if game.start is not None:
@@ -99,7 +127,7 @@ def team_events(
     last = dt_util.as_local(end_date).date()
     events: list[CalendarEvent] = []
     for game in team.games:
-        event = _game_event(game, length)
+        event = _game_event(game, length, team.team)
         if event is None:
             continue
         if game.start is not None:
@@ -130,7 +158,7 @@ class MyHoopsCalendar(MyHoopsEntity, CalendarEntity):
         """
         length = self.coordinator.game_length
         game = next_game(self.team_data.games, dt_util.now(), length)
-        return _game_event(game, length) if game else None
+        return _game_event(game, length, self.team_data.team) if game else None
 
     async def async_get_events(
         self, hass: HomeAssistant, start_date: datetime, end_date: datetime
