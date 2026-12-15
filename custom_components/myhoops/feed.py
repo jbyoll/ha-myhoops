@@ -22,7 +22,7 @@ from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.util import dt as dt_util
 
 from .calendar import team_events
-from .const import CONF_FEED_TOKEN, CONF_PLAYER_NAME, CONF_TEAM_NAME, DOMAIN
+from .const import CONF_FEED_TOKEN, DOMAIN
 from .ics import build_calendar
 
 URL = f"/api/{DOMAIN}/calendar/{{key}}.ics"
@@ -85,11 +85,8 @@ class CalendarFeedView(HomeAssistantView):
             events = team_events(
                 coordinator.data, coordinator.game_length, now - BACK, now + AHEAD
             )
-            # Named like the device: the player, else the team.
-            name = entry.data.get(CONF_PLAYER_NAME) or entry.data[CONF_TEAM_NAME]
-            body = build_calendar(
-                f"{name} basketball", events, f"{entry.entry_id}.{DOMAIN}"
-            )
+            # Named like the entry in Home Assistant, e.g. "Sam basketball".
+            body = build_calendar(entry.title, events, f"{entry.entry_id}.{DOMAIN}")
             return web.Response(
                 text=body,
                 content_type="text/calendar",
